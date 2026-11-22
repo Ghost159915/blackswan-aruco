@@ -47,3 +47,43 @@ This is a smoke test that only runs when the file is executed directly, not when
 1. If you passed a colour (BGR) image instead of greyscale, would `detect` still work? What would change, if anything, about speed or results?
 2. Suppose `labels.json` listed corners starting from the top-left of the *image* rather than the marker's own top-left. For which markers would the final-level corner error look large, even though OpenCV was exactly right?
 3. Since every score is 1.0, what would happen to the precision-recall "curve" if you tried to sweep a score threshold from 0 to 1? What would you need from OpenCV to get a real curve?
+
+---
+
+## 2026-11-22 16:51 · Kept rejected candidates for a stage diagnosis
+
+_Changes (+14 / −9 lines) · explained by Claude Opus 5.5_
+
+### What changed
+The wrapper can now also return the quads OpenCV found but couldn't decode, behind a new `keep_rejected` flag that is off by default. You added it because the padding run showed that markers near the frame get lost, but not at which stage. Scoring these rejected quads at `level="candidate"` tells you whether those markers failed in the decode stage or never became candidates. With the flag off, the output is the same as before. With it on, each image also returns extra dicts with `id = -1` and `score = 0.0`.
+
+### Walkthrough of the changes
+**Line 6**
+`keep_rejected=False` joins `subpix` as a constructor flag. Defaulting to `False` keeps every existing caller, including the `__main__` smoke test, working unchanged. Only the diagnostic script opts in. This is the same pattern as `subpix`: one class, with behaviour switches that you set once per experiment.
+
+**Line 12**
+The flag is stored on `self` because `detect` needs it later. The other settings were used up building `self.detector`, but this one controls post-processing, which OpenCV knows nothing about.
+
+**Line 15**
+The third return value now has a name instead of `_`. `rejected` has the same layout as `corners`: a tuple of (1, 4, 2) float32 arrays, one per quad that passed the candidate filters but failed the bit lookup.
+
+**Lines 16-22**
+The `if ids is None: return []` early exit is gone. The decoded-marker loop is now nested under `if ids is not None:`. This restructure matters. The old early return would have skipped the rejected quads in any image where nothing decoded, and an image full of near-edge failures is exactly the case you want to see. The loop body is unchanged from the first version.
+
+**Lines 23-27**
+When the flag is on, each rejected quad goes through the same reshape and float64 conversion as before, with two differences:
+
+- **`id = -1`.** It is a sentinel, a value that can never be a real ID because `DICT_4X4_50` only has 0-49. At candidate level `evaluate` ignores IDs anyway, but `-1` also keeps these quads from matching anything if someone scores this output at `final` level by mistake.
+- **`score = 0.0`.** Greedy matching takes predictions from highest score down. So every decoded marker (score 1.0) claims its label first, and a rejected quad can only match a label that nothing decoded. Without this ordering, a junk quad sitting near a real marker could take that label and push the correct detection into the false positives.
+
+Two caveats affect how you read the results:
+
+- **Rejected quads are not sub-pixel refined.** OpenCV only refines markers that decoded. Expect their corner error to be coarser, so a modest rise in `err_p95_px` is normal. Several pixels would suggest junk matches.
+- **The starting corner isn't fixed.** A candidate's corners are clockwise, but which corner comes first is only settled during decoding, when the rotation is read from the bits. If your candidate-level scoring compares corners in order, a correctly found quad can still show a large error.
+
+### How it fits now
+`detect` now returns two tiers of predictions: decoded markers at score 1.0, then, optionally, undecoded candidates at score 0.0. This lets one wrapper serve both the normal baseline and the stage diagnosis. If candidate recall in the near-edge `edge_rel` bins jumps to about 100%, the next step is to look into the decode stage (warping and bit sampling). If it stays near 96%, look at thresholding and contour filtering.
+
+### Check yourself
+1. Suppose you had kept the early `return []` and just added the rejected loop after the decoded loop. Which images would silently lose their candidates, and in which direction would that bias candidate recall?
+2. If rejected quads were given `score = 1.0` instead of `0.0`, describe a concrete case where final recall would stay the same but the candidate-level error stats or match counts would change.
