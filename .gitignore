@@ -11,3 +11,4 @@ __pycache__/
 
 # editor settings are per machine
 .vscode/
+.ghost/
