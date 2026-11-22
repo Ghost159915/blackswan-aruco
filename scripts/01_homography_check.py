@@ -1,7 +1,13 @@
+import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+# running from scripts/ hides the project root, so add it for "src" imports
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.data.synthetic import border_corners, paste_warped, render_marker
 
 MARKER_ID = 7
 MARKER_PX = 200
@@ -10,36 +16,11 @@ CANVAS_W, CANVAS_H = 640, 480
 HALF_PIXEL = 0.5  # set to 0.0 to see what ignoring the convention costs
 OUT_PATH = Path("outputs/01_homography_check.png")
 
-
-def render_marker(dictionary, marker_id, size_px, quiet_px):
-    marker = cv2.aruco.generateImageMarker(dictionary, marker_id, size_px)
-    # white quiet zone so the black border stands out
-    return cv2.copyMakeBorder(marker, quiet_px, quiet_px, quiet_px, quiet_px,
-                              cv2.BORDER_CONSTANT, value=255)
-
-
-def border_corners(size_px, quiet_px):
-    # pixel centres are integers, so the outer edge sits half a pixel out
-    lo = quiet_px - HALF_PIXEL
-    hi = quiet_px + size_px - HALF_PIXEL
-    return np.array([[lo, lo], [hi, lo], [hi, hi], [lo, hi]], dtype=np.float32)
-
-
-def paste_warped(canvas, patch, H):
-    h, w = canvas.shape
-    warped = cv2.warpPerspective(patch, H, (w, h))
-    mask = cv2.warpPerspective(np.full_like(patch, 255), H, (w, h))
-    # soft alpha keeps the anti-aliased edge from the warp
-    alpha = mask.astype(np.float32) / 255.0
-    blended = alpha * warped + (1.0 - alpha) * canvas
-    return np.round(blended).astype(np.uint8)
-
-
 def main():
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     patch = render_marker(dictionary, MARKER_ID, MARKER_PX, QUIET_PX)
 
-    src = border_corners(MARKER_PX, QUIET_PX)
+    src = border_corners(MARKER_PX, QUIET_PX, HALF_PIXEL)
     # TL, TR, BR, BL clockwise in the image; this is the ground truth
     label = np.array([[220, 140], [430, 170], [410, 360], [200, 330]], dtype=np.float32)
     H = cv2.getPerspectiveTransform(src, label)
