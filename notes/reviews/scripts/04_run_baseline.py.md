@@ -261,3 +261,93 @@ The script runs one of three experiments, set by two constants: the baseline (`P
 ### Check yourself
 1. Suppose the rejected quads came back with `score = 1.0` instead of `0.0`. Which labels could end up matched differently, and how could that distort `err_p95_px` even if candidate recall stayed the same?
 2. Suppose candidate recall in the 0.17–0.33 bin comes back at 100% but `err_p95_px` rises to 4 px. Can you conclude that decoding is the failing stage? What would you inspect before believing it?
+
+---
+
+## 2026-11-22 17:13 · Saved enlarged crops of every final-level miss
+
+_Changes (+43 / −0 lines) · explained by Claude Opus 5.5_
+
+### What changed
+The tables showed *where* the 44 misses are: near the frame, and split roughly half and half between the candidate stage and the decode stage. They can't show *why*. You wanted to close this stage properly before the break, and the next step there is to look at the failures directly. The script now writes one PNG per final-level miss to `outputs/misses/`. Each crop is enlarged and shows the true quad in green, rejected candidates in red, accepted detections in yellow, and everything outside the image in dark blue. The printed numbers are unchanged. The script just leaves a folder of evidence behind.
+
+### Walkthrough of the changes
+**Line 15**
+`MISS_DIR` sits next to the other module-level settings. `outputs/` is already git-ignored, so the crops never end up in a commit.
+
+**Lines 86-88**
+`to_crop` maps points from **image coordinates** to **crop pixel coordinates** in three steps:
+1. Subtract `origin`, the crop's top-left corner in image coordinates, so that point is now (0, 0).
+2. Add 0.5.
+3. Multiply by `scale`.
+
+The 0.5 comes from the pixel-centre convention, which `edge_distance` also uses through its `width - 1 - x`. In that convention, integer coordinate `i` is the *centre* of pixel `i`. After a nearest-neighbour upscale by `s`, pixel `i` becomes the block `[i·s, (i+1)·s)`, and that block's centre is at `(i + 0.5)·s`, not `i·s`. Without the 0.5, every outline would be drawn `s/2` crop pixels up and left. For a 20 px marker at `scale = 12` that's 6 screen pixels, enough to look like a detector error that isn't there. `np.round(...).astype(np.int32)` is needed because `cv2.polylines` only accepts integer point arrays of type int32.
+
+**Lines 91-95**
+`draw_miss` sizes everything from the marker's own side length:
+- **`margin = int(side)`**: one side of context in every direction. Every miss has `edge_rel < 0.5`, so the frame is always within half a side of the marker. A one-side margin guarantees the frame is in the crop. A fixed pixel margin would be too much for 20 px markers and too little for 200 px ones.
+- **`scale = max(1, int(240 // side))`**: the marker ends up about 240 px on screen whatever its true size. The whole crop is about three sides wide, so roughly 720 px. `max(1, …)` stops markers larger than 240 px from giving a scale of 0.
+
+**Lines 97-98**
+The colour image is padded by `margin` with BGR `(90, 0, 0)`, which is dark blue. This border is completely separate from `detect_padded`'s grey padding. That one is part of the experiment and has to be invisible to the detector, so it matches the canvas. This one is a drawing aid and has to stand out, so it's a colour that can't occur in a greyscale image. The padding also means the slice on the next lines can never run off the array, even for a marker touching the frame.
+
+**Lines 99-102**
+This is the one place where the coordinate bookkeeping needs care, because three coordinate systems are involved: image, padded `vis`, and crop.
+- Image pixel `x` sits at `x + margin` in `vis`.
+- You want image coordinates from `min - margin` to `max + margin`. In `vis` coordinates that's `min` to `max + 2·margin`. That's why line 99 has no margin term and line 100 has `+ 2 * margin`.
+- `floor`/`ceil` round outward, so the slice never clips a fractional corner.
+- `INTER_NEAREST` turns each pixel into a sharp block. Bilinear upscaling would smear exactly the black-to-white-to-frame transitions you're trying to inspect.
+- Line 102 converts the slice's top-left from `vis` back to image coordinates (`x0 - margin`). That's the `origin` that `to_crop` subtracts. Predictions and labels are both in unpadded image coordinates, thanks to line 33, so one `origin` works for both.
+
+**Lines 103-107**
+Every prediction in the image is drawn. `id == -1` is how the wrapper marks rejected quads, which picks red versus yellow. Quads outside the crop are clipped by `polylines`, which costs nothing. The label is drawn **last**, so green sits on top wherever a red quad overlaps it. That overlap is exactly the comparison you're asked to judge. Thickness 1 keeps the lines from covering the pixels underneath.
+
+**Lines 110-122**
+`save_miss_crops` repeats the matching with **`check_id=True` hard-coded**. That's deliberate, and it's different from `label_records`.
+- The rejected quads have `id = -1`, so they can never satisfy an id check. `missed` is therefore the 44 *final-level* misses even when the run scores at candidate level.
+- The red quads on top then show which stage each miss died in: a red quad means decoding failed, and no red quad means it never became a candidate.
+- If this followed `LEVEL`, you'd only get the 23 never-candidate crops and lose the decode failures entirely.
+
+A few other details:
+- `zip(labels_by_image, results)` iterates the dict's keys alongside the results list. It relies on `run_detector` having filled `results` in the same dict order, which Python guarantees for insertion order.
+- The image is re-read unpadded. There's no `None` check because `run_detector` already confirmed each file exists.
+- The filename packs in id, `edge` and `side`, so you can tell what a crop is before you open it. Note that it **starts with the image name**, so sorting by name groups crops by image, not by edge. To scan the misses in order of edge distance, put `edge` first and zero-pad it (`edge{edge:03.0f}`). Otherwise "edge9" sorts after "edge10".
+- `name[:-4]` assumes a three-letter extension. `Path(name).stem` would be the robust version.
+- `mkdir(exist_ok=True)` doesn't clear the folder, so crops from an earlier run with different settings stay mixed in. That's why the tutor said to delete the folder before rerunning.
+
+**Lines 144-145**
+The crops are written after all the tables, so a crash in drawing can't hide the numbers.
+
+### How it fits now
+The script measures (summary, tally check, three tables) and then shows (one crop per final miss), all from the same `results`. A crop always reflects exactly the configuration in the header line. With `KEEP_REJECTED = True`, the folder sorts itself into two visual groups that match the two stages. What you describe in those crops picks the targeted experiment for step 3, for example a misfit rough quad on the frame side versus a quiet zone cut off by the frame.
+
+### Check yourself
+1. Suppose you run with `KEEP_REJECTED = False`. How
+
+---
+
+## 2026-11-22 17:32 · Switched the script back to the frozen baseline
+
+_Changes (+1 / −1 lines) · explained by Claude Opus 5.5_
+
+### What changed
+`KEEP_REJECTED` is back to `False`, so running the script with no edits now produces the frozen baseline row: final level, recall 0.963, `tp: 1156`, `fn: 44`. You asked whether all this diagnosis was quietly turning into improving the baseline. The answer was to separate *measure* from *diagnose*, and a script called `run_baseline` should default to *measure*. The pad sweep that was proposed got dropped before you typed it, so this one word is the only change. The crops in `outputs/misses/` are rewritten without red outlines.
+
+### Walkthrough of the changes
+**Line 17**
+This is the only edited line. Because `LEVEL` is derived from it on line 18 (see the stage-test entry), flipping this one flag switches the whole run back into a consistent final-level configuration:
+- **Line 18:** `LEVEL` becomes `"final"`, and the header on line 127 prints `level: final`. That header is how you tell a baseline paste apart from a diagnostic one.
+- **Line 128:** the detector no longer returns rejected quads, so `results` contains only decoded markers. That's why `fp` drops back from 1020 and precision returns to 1.000. At candidate level, the junk quads were the false positives.
+- **Line 130:** `evaluate` matches with ids again. Only correctly decoded markers count as `tp`.
+- **Line 134:** `check_id` is `True`, so the per-label tally still has to agree with `tp`. You should see `per-label check: 1156 found of 1200`.
+
+The crop folder is a nice illustration of why `save_miss_crops` hard-codes `check_id=True` (lines 110-122). At final level, the set of missed labels is the same 44 it already was, so the same 44 filenames get written again and overwrite the old ones. No stale files are left over, even though `mkdir(exist_ok=True)` doesn't clear the folder. Only the red overlays disappear, because there are no `id == -1` predictions left to draw on line 104.
+
+The diagnosis switches are still there on purpose. `PAD` and `KEEP_REJECTED` stay as one-constant experiments. Their default values now describe the baseline, and any other value is an explicit, labelled deviation from it.
+
+### How it fits now
+The file has the shape of a finished baseline script. With default settings it measures the frozen row. It also explains that row with the side, edge and edge_rel tables and the 44 miss crops. Two constants reproduce the frame and stage experiments if you ever need them. Next session's `synthetic_v2` only needs a different `DATA_DIR`. The same script can then measure OpenCV on the new data and give a reference to compare your own detector against.
+
+### Check yourself
+1. With `KEEP_REJECTED = False`, would the `recall by edge_rel` table differ from the candidate run only in the near-edge bins, or could the 0.5-inf bin change too? Explain using what the stage test found.
+2. Suppose you'd left `KEEP_REJECTED = True` and reported "recall 0.981" as the baseline. Why would that be an unfair number to compare a future detector against, and which line of the printed output would have warned you?
