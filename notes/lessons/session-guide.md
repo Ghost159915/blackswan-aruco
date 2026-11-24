@@ -2,6 +2,12 @@
 
 How every session on this project runs. Ghost: read this at the start of each session and follow it.
 
+## 0. Language
+- Explain everything in plain English: short sentences, everyday words, an everyday comparison where it helps.
+- Every new term gets a one-line plain meaning the first time it appears.
+- Say what a piece of code is for (which part of the detector it is) before showing it.
+- Lesson notes are written the same way: plain words first, maths only after.
+
 ## 1. Start (2 minutes)
 - Recap where we stopped (last session's notes in `notes/sessions/`).
 - Check anything left open (unanswered questions, unpushed commits, `git status`).
@@ -30,7 +36,7 @@ Before any code, teach the concepts the session needs:
 - Update the lesson notes with anything new from the code part (results, gotchas).
 - Write down the next step.
 
-## Run commands (Windows / PowerShell)
-- Activate the env: `BlackswanSpace\Scripts\Activate.ps1`
-- Run scripts from the project root: `py scripts/NN_name.py`
+## Run commands (macOS / zsh)
+- Activate the env: `source BlackswanSpace/bin/activate`
+- Run scripts from the project root: `python3 scripts/NN_name.py`
 - Rebuild the env elsewhere: `pip install -r requirements.txt`
