@@ -11,8 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.detectors.opencv_aruco import OpenCVDetector
 from src.evaluation.metrics import evaluate, match, side_length
 
-DATA_DIR = Path("data/synthetic_v1")
-MISS_DIR = Path("outputs/misses")
+# default stays v1 so the frozen baseline still reproduces
+DATA_DIR = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data/synthetic_v1")
+MISS_DIR = Path("outputs/misses") / DATA_DIR.name
 PAD = 0  # 0 = baseline, >0 = move every marker away from the frame
 KEEP_REJECTED = False  # True = score the candidate stage, before decoding
 LEVEL = "candidate" if KEEP_REJECTED else "final"

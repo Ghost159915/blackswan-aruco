@@ -351,3 +351,44 @@ The file has the shape of a finished baseline script. With default settings it m
 ### Check yourself
 1. With `KEEP_REJECTED = False`, would the `recall by edge_rel` table differ from the candidate run only in the near-edge bins, or could the 0.5-inf bin change too? Explain using what the stage test found.
 2. Suppose you'd left `KEEP_REJECTED = True` and reported "recall 0.981" as the baseline. Why would that be an unfair number to compare a future detector against, and which line of the printed output would have warned you?
+
+---
+
+## 2026-11-24 13:24 · Script now takes the dataset folder as an argument
+
+_Changes (+3 / −2 lines) · explained by Claude Opus 5.5_
+
+### What changed
+`DATA_DIR` used to be hard-coded to `synthetic_v1`. Now it comes from the command line, so the same script can measure OpenCV on `synthetic_v2` without any edits. Running it with no argument still gives v1, so the frozen 0.963 row from the previous entry still reproduces exactly as before. Miss crops now go into a subfolder named after the dataset, so v1 and v2 failures never end up in the same folder.
+
+### Walkthrough of the changes
+**Line 14**
+The comment records *why* the default is v1. A later reader might "tidy up" the default to the newest dataset, and that would quietly change what a bare `python3 scripts/04_run_baseline.py` means. The baseline row is defined by the no-argument run, so that run has to stay fixed.
+
+**Line 15**
+`sys.argv` is the list of command-line words. `sys.argv[0]` is the script path and `sys.argv[1]` is the first word after it. The `len(sys.argv) > 1` guard is needed because indexing `[1]` on a one-element list raises `IndexError`.
+
+The `A if cond else B` form is Python's **conditional expression**. It keeps the "argument or default" choice on one line, next to the other settings.
+
+There's no check that the path exists. A typo fails on line 23 with a `FileNotFoundError` naming `labels.json`, which is loud enough.
+
+If tab completion adds a trailing slash (`data/synthetic_v2/`), that's harmless. `Path` drops it, so `.name` is still `synthetic_v2`.
+
+**Line 16**
+`DATA_DIR.name` is the last path component, so crops go to `outputs/misses/synthetic_v1` or `outputs/misses/synthetic_v2`.
+
+This fixes a problem the crops entry pointed out: `mkdir(exist_ok=True)` never clears the folder. With a shared folder, a v2 run would leave v2 crops mixed in with v1's 44. The filenames (`img_..._id.._edge.._side..`) don't say which dataset a crop came from, and both datasets use the same image names. A per-dataset folder makes the location carry that information.
+
+The nested path also relies on `parents=True` in `mkdir` on line 112. That flag creates `outputs/misses/` too if it doesn't exist yet.
+
+One leftover: the v1 crops from earlier runs are still loose in `outputs/misses/`. A no-argument run now writes to `outputs/misses/synthetic_v1/` and won't touch them. Delete the loose ones so there's only one copy of the truth.
+
+**Line numbers below shifted by one**
+The two-line edit added a line, so everything after line 15 moved down by one compared with earlier entries. For example, `KEEP_REJECTED` is now line 18 and the header print is line 128. Nothing else changed.
+
+### How it fits now
+The script is now a reusable measurement tool. The dataset is a run-time input, and the method (`PAD`, `KEEP_REJECTED`) stays as in-file constants with baseline defaults. The header on line 128 prints `meta`, and v2's `meta` includes `canvas` and `size_split`. A pasted v2 output therefore identifies itself, which is what lets v1 and v2 rows sit side by side in the results table without being confused. The next step is the v2 run itself, to check the predictions: overall recall rises, while the near-edge `edge_rel` bins keep similar recall but get a much smaller `n`.
+
+### Check yourself
+1. You run the script once with no argument and once with `data/synthetic_v1` explicitly. Should the printed numbers and the crop folder be identical? What would it mean if they weren't?
+2. Suppose `MISS_DIR` had stayed `outputs/misses` and you ran v1 and then v2. How many files would the folder hold afterwards? Why couldn't you reliably sort them back into v1 and v2 from their filenames?

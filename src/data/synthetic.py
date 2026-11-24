@@ -61,23 +61,24 @@ def overlaps(corners, placed):
     return False
 
 
-def find_free_spot(rng, placed, canvas_w, canvas_h, min_px, max_px, max_tries=50):
+def find_free_spot(rng, side, placed, canvas_w, canvas_h, max_tries=50):
     for _ in range(max_tries):
-        side = sample_side(rng, min_px, max_px)
         corners = random_corners(rng, side, canvas_w, canvas_h)
         if not overlaps(corners, placed):
-            return side, corners
+            return corners
     return None
 
 
 def make_image(rng, dictionary, n_markers, canvas_w=640, canvas_h=480, min_px=20, max_px=200):
     image = np.full((canvas_h, canvas_w), 128, dtype=np.uint8)
     labels = []
-    for marker_id in rng.choice(50, size=n_markers, replace=False):
-        spot = find_free_spot(rng, [l["corners"] for l in labels], canvas_w, canvas_h, min_px, max_px)
-        if spot is None:
+    ids = rng.choice(50, size=n_markers, replace=False)
+    # biggest first, they are the hardest to fit
+    sides = sorted((sample_side(rng, min_px, max_px) for _ in range(n_markers)), reverse=True)
+    for marker_id, side in zip(ids, sides):
+        corners = find_free_spot(rng, side, [l["corners"] for l in labels], canvas_w, canvas_h)
+        if corners is None:
             continue  # canvas is full, skip this marker
-        side, corners = spot
         # render near the final size so the warp barely resamples
         size_px = CELLS * max(2, int(np.ceil(side / CELLS)))
         quiet_px = size_px // CELLS
