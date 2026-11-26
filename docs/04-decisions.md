@@ -462,6 +462,36 @@ When a decision changes, add a new entry and mark the old one "replaced by Dxx".
 ### D72. Training stops on day 24
 - **Why:** the PC is sold on 22 Dec. The last days are for measuring and writing, which need no graphics card.
 
+### D84. A learned reader as a second stage, compared reader against reader (26 Nov)
+- **Chose:** a tiny CNN that reads the 16 bits from the flattened 32x32 marker, followed by the existing dictionary matcher. Two comparisons: readers alone on identical corners (true, nudged, detected), and whole pipelines on `dev`.
+- **Over:** a bits head on the main network (1/4 resolution is too coarse for small markers, and it would mean retraining the detector); a 50-way id classifier (always names an id, so it loses the Hamming check that turns doubtful reads into rejections).
+- **Why:** reading is now the weak point (v0 validation: 9 of 228 found but not read). A learned reader can be trained on exactly the failure cases (shadows, blur, imperfect corners), and the plain reader stays as the baseline. Comparing readers on identical corners separates "better reading" from "better corners".
+- **Raised by:** Benas, who proposed getting the id from the CNN and comparing it with OpenCV. Clarified on the way: the current id reader is our own plain code, not OpenCV's.
+- **Guard:** wrong ids are reported before recall. A reader that reads more but also gets more ids wrong is not an improvement for docking.
+- **State:** to build next session, after reading the `v0` failure breakdown (C19, design in `02-plan.md` C.5).
+
+### D83. Test longer training from scratch, and last (26 Nov)
+- **Chose:** `v0_long`, a new 60,000-step run from scratch, placed at the end of the overnight queue.
+- **Over:** resuming `v0` past step 30,000, or putting the long run first.
+- **Why from scratch:** the learning rate follows a cosine curve and was down to 2e-5 (1% of the start) at step 30,000. Part of v0's late improvement came from that shrinking step size. Resuming at that rate would hardly move. The fair question is "the same schedule, stretched".
+- **Why last:** the gain is likely small. Between steps 20,000 and 30,000 corner error went from 0.217 to 0.207 px, about the noise of an 80-scene check. Ids read have been flat at about 0.96 since step 15,000, and longer training doesn't target reading. Twelve screening runs teach more per hour. If longer does help, the final recipe gets it together with the winning parts (phase E), not the current design alone.
+- **Raised by:** Benas, who noticed the corner error was still falling at step 30,000.
+- **State:** queued (C20).
+
+### D82. Screen ideas short, against a baseline of the same length (26 Nov)
+- **Chose:** 8,000-step runs, each one change from `s_base` (also 8,000 steps), with `s_base_seed2` as the noise floor. Scored with `11_evaluate.py --cnn-only` on `dev_clean`, `dev_hard` and `dev_shadow`, and compared by `18_compare.py`: recall ± one standard error, the markers only one run found, and a sign test on those.
+- **Over:** comparing short runs with the 30,000-step `v0`, or comparing recall numbers alone.
+- **Why:** a short run against a long one measures training length, not the change. Two runs on the same markers mostly find the same ones, so only the markers where they disagree carry information; a paired test on those is far more sensitive than two independent error bars. `11_evaluate.py` now stores a found flag per marker so the pairing is exact.
+- **`--cnn-only`:** OpenCV's rows don't change between screening runs, so they're skipped.
+- **State:** running.
+
+### D81. An unattended job queue (26 Nov)
+- **Chose:** `scripts/17_queue.py`, one command that waits for the current run, then works through a fixed list of jobs.
+- **Over:** a batch file of commands, or starting each job by hand.
+- **Why:** the PC is the bottleneck (17 training days left) and Benas is often away from it. The queue logs each job, marks it done, skips it if it's done already, resumes interrupted training from `last.pt`, and carries on after a failure, so one crash doesn't waste a night. Git runs with prompts switched off and a time limit, so it can't stall waiting for a password.
+- **Check:** the whole queue ran end to end on tiny settings (`--quick`) before it went to the PC.
+- **State:** running from 26 Nov 16:36; about 14 hours.
+
 ### D80. Network parts as interchangeable settings (26 Nov)
 - **Chose:** `--model` settings for the activation (`relu`, `leakyrelu`, `relu6`, `silu`, `hardswish`, `gelu`), the block (`basic`, `repvgg`, `inverted`, `convnext`), attention (`none`, `se`, `coord`) and normalisation (`batch`, `group`); and `--ema` for averaged weights.
 - **Over:** editing the code for each variant, or picking the parts from published benchmarks.

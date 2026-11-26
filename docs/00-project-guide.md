@@ -35,7 +35,8 @@ Further conditions from the brief: dictionary `DICT_4X4_50`; the result should b
 | Scene generator for training and tests | Done |
 | Network, loss, training, detector wrapper | Done, round-trip tested |
 | Evaluation of all detectors, robustness sweeps | Done |
-| A properly trained network | **To do** (needs the graphics card) |
+| A properly trained network | **Done**: `v0`, 30,000 steps on the RTX 5070 Ti (validation recall 1.000, corner error 0.21 px, ids read 0.961). `dev` evaluation in the overnight queue |
+| Overnight queue: noise floor, 12 screening runs, long run | **Running** from 26 Nov (`02-plan.md`, C.4) |
 | Real photos | **To do** |
 | Report | **To do** |
 
@@ -250,12 +251,14 @@ Run from the project root. On Windows use `python`, on macOS `python3`.
 | `08_check_targets.py` | Labels to targets to labels; reader from any starting corner | Recall 1.0000, error 0.0000 px; 0 wrong |
 | `09_train.py` | Trains the network | A validation line every 1000 steps; weights in `runs/<name>/` |
 | `10_make_testsets.py [--only names]` | Builds the test sets (`test_clean`, `test_hard`, `test_edge`, `test_shadow`) and the `dev` sets | 300 images each, about 1800 markers each |
-| `11_evaluate.py [dirs] [--weights w]` | Every detector on every dataset. `--ablate` adds the CNN with parts switched off, `--pr` saves its precision-recall curve, `--sweep` runs robustness curves | Tables, plus JSON and CSV in `outputs/eval/` |
+| `11_evaluate.py [dirs] [--weights w]` | Every detector on every dataset. `--ablate` adds the CNN with parts switched off, `--pr` saves its precision-recall curve, `--sweep` runs robustness curves, `--cnn-only` skips the OpenCV rows | Tables, plus JSON and CSV in `outputs/eval/` |
 | `12_benchmark.py [--weights w] [--model ...]` | Parameters, operations, time; `--model` times an untrained variant; `--onnx` writes a file for TensorRT | 1.83 M parameters; 6.1 / 18.4 / 41.6 GFLOPs |
 | `13_corner_polish.py [dir]` | Corner polish methods on corners with known error | Edges far below subpix on small markers |
 | `14_make_figures.py [--eval dir] [--log file] [--weights w]` | Redraws every figure in `docs/figures/` | 19 PNG files |
 | `16_pose.py [dirs] [--make] [--weights w]` | Pose: builds `dev_pose` and `test_pose` with `--make`, then rotation error, position error and flip rate per detector, overall and on the markers every detector found | Two tables, plus tables by size and tilt |
 | `15_failures.py <dirs> --weights w` | Sorts every marker into read / not spotted / weak peak / wrong shape / not read / wrong id, by size, tilt, cover and shadow, with pictures in `outputs/failures/<run>/` | One table per dataset |
+| `17_queue.py [--wait-for runs/x] [--quick]` | Runs the overnight list of training and evaluation jobs unattended. Skips finished jobs, resumes training, continues past failures | `outputs/queue/summary.txt`, one log per job |
+| `18_compare.py <runs> --baseline b [--noise n] [--out f]` | Runs against a baseline on the `dev` sets: recall ± SE, markers only one run found, sign test | A markdown table |
 
 ### Training options
 

@@ -1,6 +1,6 @@
 # The plan from here to hand-in
 
-Written 26 Nov 2026 (day 7 of 30). The PC is sold on 22 Dec, so all training must be finished by day 24 (13 Dec).
+Written 26 Nov 2026 (day 7 of 30), updated the same evening after the first GPU run (`v0`). The PC is sold on 22 Dec, so all training must be finished by day 24 (13 Dec).
 
 ## 1. Where the project stands
 
@@ -13,7 +13,8 @@ Written 26 Nov 2026 (day 7 of 30). The PC is sold on 22 Dec, so all training mus
 | Network, loss, training loop | **New**, `src/models/`, `scripts/09_train.py` |
 | Detector wrapper in your marker format | **New**, `src/detectors/cnn.py` |
 | Evaluation of all detectors | **New**, `scripts/11_evaluate.py` |
-| A trained network | **Not done.** Only a short CPU run exists, to prove the code works |
+| A trained network | **Done: `v0`**, 30,000 steps on the RTX 5070 Ti (26 Nov, 2 h 04 min). Validation: recall 1.000, precision 1.000, corner error 0.21 px (p95 0.89 px), ids read 0.961. Its `dev` evaluation runs in the overnight queue (C.4) |
+| Overnight queue | **Running** from 26 Nov 16:36: `v0` evaluation, the noise-floor run, 12 screening runs, the long run. About 14 hours (C.4) |
 | Real photos | Not started |
 | Report | Not started |
 
@@ -63,11 +64,20 @@ Days are project days. Day 7 = 26 Nov.
 |---|---|
 | Goal | A first results row for the CNN, however rough |
 | Do | Install PyTorch (section 6.1). Run `08_check_targets.py`. Train: `python scripts/09_train.py --out runs/v0`. Evaluate on v2, `test_clean`, `test_hard`, `test_edge` |
-| Passes when | Script 08 prints recall 1.0000 and 0 px. Every row beats the smoke run in `05-results.md`, section 9.1. On `test_clean`, strict candidate recall is above 0.97 and recall at tilt over 50° is above 0.8 (smoke run: 0.94 and 0.61) |
+| Passes when | Script 08 prints recall 1.0000 and 0 px. Every row beats the smoke run in `05-results.md`, section 9.1. On `dev_clean` (the `dev` sets replaced the test sets for decisions, D75), strict candidate recall is above 0.97 and recall at tilt over 50° is above 0.8 (smoke run on `test_clean`: 0.94 and 0.61) |
 | Why | Everything after this is "change one thing". That needs a working starting point |
 | If it fails | Large and steep markers still get a wrong corner: train on bigger images (`--size 640 --batch 16`) so they fit, and train longer. Loss does not fall at all: train on 200 fixed scenes until it memorises them; if it can't, there is a bug in targets or loss, and script 08 narrows it down |
 
 A sensible first guess for training time is about an hour on the RTX 5070 Ti for 30,000 steps. Measure it over the first 500 steps and plan with the measured number.
+
+**State, 26 Nov: trained.** The measured time was 2 h 04 min (about 4 steps a second), not one hour. The graphics card sits at 15 to 40%: the limit is the processor drawing scenes (about 28 ms per 512 px scene). Six data workers were fastest; ten were slower because they fought over the cores (3.7 against 4.5 steps a second). Plan every run with 4 steps a second until the scene bank (C.0) exists.
+
+What the validation curve says (80 scenes, 228 markers, `05-results.md` section 12):
+
+- Finding markers was solved early: recall reached 1.000 at step 8,000 and stayed there from step 18,000.
+- Corner error kept falling: 0.55 px at step 1,000, 0.30 at 10,000, 0.22 at 20,000, 0.21 at 30,000. The last 10,000 steps gained about 0.01 px, which is close to this check's own noise. Run C20 (`v0_long`) tests whether a longer schedule helps.
+- Ids read stopped improving at about 0.96 from step 15,000. 9 of 228 markers are found but not read. That's decoding, not finding, so it's the main target now.
+- The validation check is too easy to rank runs: v0 scores a perfect 1.000 on it. Runs are ranked on the `dev` sets instead.
 
 ### Phase C. Dissect and improve (days 8-19, 27 Nov - 8 Dec)
 
@@ -79,13 +89,14 @@ The detector is a chain of parts: data, backbone, neck, four heads, loss, peaks,
 |---|---|---|
 | `scripts/15_failures.py` | Sorts every marker into read / not spotted / weak peak / wrong shape / not read / wrong id, per bin, with pictures of each kind | **Done** |
 | Variants as settings: `09_train.py --model ... --data ... --quad-gain ...` | Every network and scene change is a flag, not a code edit. The full setup is saved as `config.json` and inside every checkpoint | **Done**. This also fixes a bug: checkpoints used to save `model_args` as empty, so a changed network couldn't be loaded back |
-| A compare script | Two runs, same markers, paired, bin by bin, with error bars | To do |
+| A compare script | Runs against a baseline, same markers, paired, with error bars | **Done**: `scripts/18_compare.py`. Recall ± one standard error per `dev` set, the markers only one run found, and a sign test on those. `11_evaluate.py` now saves a found/missed flag per marker so this works |
+| A job queue | Runs a list of training and evaluation jobs unattended | **Done**: `scripts/17_queue.py`. Waits for a run to finish, logs every job, skips finished ones, resumes interrupted training, keeps going past a failure. `--quick` tests the whole queue in a few minutes |
 | `dev` sets | `dev_clean`, `dev_hard`, `dev_edge`, `dev_shadow` (seeds 1101 to 1104), for every decision. The test sets are only for reporting | **Done** |
 | A scene bank | Pre-drawn training scenes, to make runs 3 to 5 times faster | To do. With about 17 training days left, it's the difference between about 50 runs and about 150 |
 
 #### C.1 Rules for this phase
 
-1. **Measure the noise first.** Train the `v0` setup again with `--seed 2`. The gap between the two runs is the smallest difference any experiment can claim.
+1. **Measure the noise first.** Train the `v0` setup again with `--seed 2`. The gap between the two runs is the smallest difference any experiment can claim. Queued twice: `v0_seed2` at full length and `s_base_seed2` at screening length.
 2. **Decide on `dev`, report on the test sets.** Choosing among many variants by looking at the test sets would be tuning on them.
 3. **Screen short, confirm long.** About 8,000 steps (about 30 minutes) to rank an idea; the full 30,000 only for winners.
 4. **One change per run, prediction first,** and a row in the results ledger, even for the ones that fail.
@@ -158,13 +169,13 @@ Network (retraining):
 | C16 | Squeeze-excite blocks (`--model se=true`) | Does channel attention help with lighting? | Small gain under shadows and gradients |
 | C17 | Deeper heads (`--model head_depth=2`) | Are the heads too thin? | Small gain in corner precision |
 | C18 | Corners vote for their centre (a new head) | A grouping that can't produce midpoint quads | Only worth building if C12 doesn't fix "wrong shape" |
-| C19 | A bits head (the network reads the bits) | Can learning beat the plain reader under shadow? | Only worth building if C11 leaves "not read" high |
+| C19 | A learned reader: a small second-stage CNN reads the bits (design in C.5) | Can learning beat the plain reader under shadow, blur and imperfect corners? | **To build, next session** (D84). A gain on `dev_shadow` and with nudged corners; no more wrong ids than the plain reader |
 
 Training:
 
 | # | Change | Question | Prediction |
 |---|---|---|---|
-| C20 | Longer (60,000 steps) | Is it under-trained? | Small gain; the curves will say |
+| C20 | Longer (60,000 steps) | Is it under-trained? | Small gain; the curves will say. **Queued as `v0_long`:** trained from scratch so the learning rate decays over 60,000 steps (D83). Prediction: corner error 0.21 → about 0.18 px on validation, ids read unchanged |
 | C21 | EMA weights | Does a smoothed average of the weights help? | Small, steady gain |
 | C22 | Quad loss weight (`--quad-gain 2` and `10`) | Is the loss balance right? | Small effect either way |
 
@@ -194,6 +205,69 @@ Order: C1, C2, C11, C12, C13, C14 first (free, and they target the two biggest f
 | Passes when | A results ledger with every change, its prediction, its result on `dev`, and kept or dropped. The kept changes are combined into the recipe for phase E, and you can say which part of the detector each point of improvement came from |
 | If short of time | C11, C12, C8, C9, C10 and the noise-floor run. They answer the questions the report needs |
 
+#### C.4 The overnight queue (started 26 Nov, 16:36)
+
+One command, `python scripts/17_queue.py`, runs these in order (D81). Logs go to `outputs/queue/<job>.log`, a timeline to `outputs/queue/summary.txt`.
+
+| Jobs | What it answers | Where to look |
+|---|---|---|
+| Commit and push | The code that produced every result below is saved | `git log` |
+| `v0_eval`: `11_evaluate.py` on `dev_clean`, `dev_hard`, `dev_edge`, `dev_shadow` with `--ablate --pr` | The first real CNN rows against OpenCV, and what each decoding part adds (C1, C2, C11, C12 on trained weights) | `outputs/queue/v0_eval.log`, `outputs/eval/v0/` |
+| `v0_failures` | Phase B's pass test, and which failure kinds are left | `outputs/queue/v0_failures.log`, `outputs/failures/` |
+| `v0_pose` | Phase P on trained weights | `outputs/queue/v0_pose.log` |
+| `v0_sweeps` | Robustness curves, including the two shadow sweeps | `outputs/eval/v0/` |
+| `v0_seed2` (30,000 steps) and its `dev` scores | The noise floor at full length | `outputs/queue/compare_full.md` |
+| 12 screening runs at 8,000 steps, each scored on `dev` (D82): `s_base`, `s_base_seed2`, `s_c10_shadow`, `s_c8_ranges`, `s_c9_size640`, `s_c33_ema`, `s_c24_silu`, `s_c25_hardswish`, `s_c28_repvgg`, `s_c31_coord`, `s_c29_inverted`, `s_c30_convnext` | C8, C9, C10, C24, C25, C28 to C31, C33: one change each from `s_base` | `outputs/queue/compare_screens.md` |
+| `time_*` | What each part costs, measured as deployed | `outputs/queue/time_*.log` |
+| `v0_long` (60,000 steps) and its `dev` scores | C20: is v0 under-trained? | `outputs/queue/compare_long.md` |
+
+Reading the results:
+
+- **Compare a screening run only with `s_base`,** never with `v0`. `v0` trained almost four times longer.
+- **A gain counts only if it's bigger than the gap between `s_base` and `s_base_seed2`** and its sign test is small (p under 0.05). Otherwise it's "no measurable effect", which is still a result for the ledger.
+- `s_c9_size640` uses batch 16 at 640 px: about the same pixels per step as batch 24 at 512 px, so the comparison isn't just "more data".
+- If the PC restarts, run the same command again. Finished jobs are skipped and training continues from `last.pt`.
+
+Not in the queue, still to do: C13, C14 and C23 (decoding only, minutes each), C3, C5, C6, C15 to C17, C22, C26, C27 and C32.
+
+#### C.5 A learned reader, and comparing readers (C19, added 26 Nov)
+
+Today the id comes from plain code (`src/decoding/reader.py` + `decoder.py`): flatten the marker using our corners, adaptive black/white per cell, match against the 50 codes with at most 1 wrong bit. OpenCV is not involved except for its image functions. OpenCV's own detector reads with one cut-off for the whole marker.
+
+**Design (D84).**
+
+| Step | |
+|---|---|
+| Input | Each detected quad flattened to 32x32 px with a 1-cell margin, as `unwarp_with_margin` already does |
+| Network | A tiny CNN, about 50k parameters: a few 3x3 conv blocks, then 16 bit logits plus one "is a marker" logit |
+| Output | Bits go through the existing dictionary matcher (`match_bits`, at most 1 wrong bit), so the reject rule stays. Rotation comes from the matcher, as now |
+| Training data | Crops drawn by `scene.py` with the corners nudged by about the detector's own error (from the `v0` failure breakdown), plus thrown shadows, blur, noise and glare. Negatives: decoys and background patches, label "not a marker" |
+| Loss | Binary cross-entropy on the 16 bits and on the marker logit |
+| Cost | About 0.1 ms per marker on a Jetson; trains in well under an hour because crops are cheap to draw |
+| Where | `src/decoding/learned_reader.py`, `scripts/19_train_reader.py`, and `reader="learned"` in `CNNDetector` |
+
+Why a second stage and not a head on the main network: the main output is at 1/4 resolution, so a 20 px marker is 5 output cells across, too coarse for 16 bits. After flattening every marker is the same square, so the small network only has to learn lighting and blur, not geometry. The main network doesn't need retraining.
+
+Why bits and not "one of 50 ids": a classifier always names an id, even for a smudge. Bits keep the Hamming check, and a confident wrong id is worse than a miss for a docking marker.
+
+**Comparison 1, readers only (the same corners for all).** A new `scripts/20_readers.py`:
+
+| Reader | Corners given |
+|---|---|
+| One cut-off for the whole marker (OpenCV's method, `decoder.read_cells`) | True corners |
+| Adaptive (C11, current default) | True corners nudged by 0.25, 0.5, 1, 1.5, 2 px |
+| Learned (C19) | The corners `v0` actually found |
+
+Counted per `dev` set and per size bin: correct, rejected, **wrong id**. Wrong ids are reported first.
+
+**Comparison 2, whole pipelines.** `11_evaluate.py` on the `dev` sets: OpenCV (frame rule off), the CNN detector with the adaptive reader, and the CNN detector with the learned reader. Final-level recall, paired, with `18_compare.py`.
+
+Comparison 1 says which reader is better; comparison 2 says whether it changes the overall result. Together they stop a reader taking credit for better corners, or the other way round. C23 (OpenCV's squares read by our readers) is the third side of the same picture.
+
+**Before building:** read the `v0` failure breakdown. If most unread markers have bad corners ("wrong shape" or corner error over a quarter cell), a better reader won't fix them, and the corners come first. The validation figure (0.961 read) skips the polish, so the `dev` figure with polish may be higher.
+
+**Passes when:** both comparison tables exist, and the learned reader is either kept (more correct on `dev_shadow` and with nudged corners, no more wrong ids) or dropped with the numbers that say why.
+
 ### Phase P. Pose (alongside C)
 
 Pose comes from corners: the detector's 4 corners go into OpenCV's square-marker solver (`solvePnP`, IPPE_SQUARE), the same way for every detector. So the pose comparison is a comparison of corners.
@@ -202,7 +276,7 @@ Pose comes from corners: the detector's 4 corners go into OpenCV's square-marker
 |---|---|
 | `src/data/pose.py`: markers rendered through a real camera (1000 px focal length, 1280x720), so each one has an exact true pose | **Done.** True corners into the solver give the true pose back to under 0.001° |
 | `scripts/16_pose.py --make`: builds `dev_pose` (seed 1105) and `test_pose` (seed 1005); reports rotation error, position error and flip rate, per detector and on the markers every detector found | **Done** |
-| Run it on `v0` | To do |
+| Run it on `v0` | **Queued** (C.4, `v0_pose`) |
 | One experiment: a head that predicts pose directly, to answer "why not end to end?" | Later, if time |
 
 First numbers (smoke-run weights, `dev_pose`, 408 markers every detector found): median rotation error OpenCV 0.35°, OpenCV AprilTag mode 0.18°, CNN 0.09°. Flipped poses 3.2%, 2.2% and 1.2%. OpenCV with the same edge polish matches the CNN, so the credit belongs to the polish. Flips happen almost only on markers under 40 px.
@@ -311,6 +385,10 @@ python scripts/11_evaluate.py --sweep --weights runs/v0/best.pt
 python scripts/12_benchmark.py --weights runs/v0/best.pt
 python scripts/13_corner_polish.py data/test_hard         # corner polish on its own
 python scripts/14_make_figures.py --eval outputs/eval --log runs/v0/log.csv --weights runs/v0/best.pt
+python scripts/15_failures.py data/dev_clean data/dev_hard data/dev_shadow --weights runs/v0/best.pt
+python scripts/16_pose.py --make --weights runs/v0/best.pt --out outputs/eval/v0
+python scripts/17_queue.py                             # the overnight queue; --quick tests it in minutes
+python scripts/18_compare.py s_base s_c24_silu --baseline s_base --noise s_base_seed2
 ```
 
 On Windows, if training stalls at the start, lower `--workers`. Each worker is a separate process that builds scenes.
@@ -322,3 +400,13 @@ On Windows, if training stalls at the start, lower `--workers`. Each worker is a
 ### 6.4 What the session notes should record from now on
 
 For every training run: commit hash, full command, seed, steps, final validation line, where the weights are. A run you can't reproduce can't go in the table.
+
+Runs from 26 Nov on save all of this in `runs/<name>/config.json`. `v0` started before that existed, so its record is here:
+
+| | `v0` |
+|---|---|
+| Commit | `7958f56` |
+| Command | `python scripts/09_train.py --out runs/v0` with 6 data workers; otherwise defaults: 30,000 steps, batch 24, 512 px, learning rate 2e-3, seed 1, no photo backgrounds, no thrown shadows |
+| Time | 14:21 to 16:25 on 26 Nov, RTX 5070 Ti |
+| Last validation line | recall 1.000, precision 1.000, corner error 0.21 px (p95 0.89), read 0.961 |
+| Weights | `runs/v0/best.pt` is the step-30,000 checkpoint (`best.pt` is overwritten on ties, and step 30,000 tied at 1.000) |

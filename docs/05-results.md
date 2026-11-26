@@ -4,7 +4,7 @@ Every number measured so far, with what produced it. New results go in as new ro
 
 All runs: numpy 2.5.5, opencv-python 5.1.0.95, 26 Nov 2026. Times are from a 2-core CPU with no graphics card, so they only show proportions.
 
-**Read this first.** The CNN rows come from a *smoke run*: 4,500 steps of 8 images at 320 px on a CPU, about 45 minutes. Its job was to prove the code works end to end. The planned run on the graphics card sees about 20 times more images at a larger size. Treat the CNN numbers as "the pipeline works and roughly where it stands", not as the result.
+**Read this first.** The CNN rows in sections 9 and 10 come from a *smoke run*: 4,500 steps of 8 images at 320 px on a CPU, about 45 minutes. Its job was to prove the code works end to end. Treat those numbers as "the pipeline works and roughly where it stands", not as the result. The first GPU run, `v0` (section 12), saw about 20 times more images at a larger size; its `dev` results arrive from the overnight queue.
 
 ## 1. How to read the tables
 
@@ -296,8 +296,36 @@ These say nothing about a Jetson. See `03-detector-design.md`, section 6.
 
 ## 11. Not measured yet
 
-- A properly trained network (graphics card, 30,000 steps, 512 px).
+- ~~A properly trained network~~: trained 26 Nov (section 12). Its `dev` evaluation runs overnight.
 - Real photos. Every number above is from generated images, and the hard test set comes from the same generator the network trained on, which flatters the network.
 - Photo backgrounds in training.
 - Spread between training runs with different seeds.
 - Time on a Jetson.
+
+## 12. v0, the first GPU run (26 Nov)
+
+30,000 steps, batch 24, 512 px, seed 1, on the RTX 5070 Ti, in 2 h 04 min. Commit `7958f56`; the full record is in `02-plan.md`, section 6.4. Validation is the check built into training: 80 scenes drawn the same way as the training scenes (seed 2001), 228 markers, scored without the corner polish.
+
+| Step | Loss | Recall | Precision | Corner error, median (px) | p95 (px) | Ids read |
+|---|---|---|---|---|---|---|
+| 1,000 | 0.988 | 0.991 | 0.930 | 0.555 | 12.0 | 0.846 |
+| 3,000 | 0.672 | 0.996 | 0.978 | 0.371 | 1.61 | 0.934 |
+| 5,000 | 0.568 | 0.996 | 1.000 | 0.319 | 1.50 | 0.952 |
+| 10,000 | 0.480 | 0.996 | 0.996 | 0.297 | 1.16 | 0.952 |
+| 20,000 | 0.337 | 1.000 | 1.000 | 0.217 | 0.99 | 0.952 |
+| 28,000 | 0.276 | 1.000 | 1.000 | 0.197 | 0.85 | 0.961 |
+| 30,000 | 0.289 | 1.000 | 1.000 | 0.207 | 0.89 | 0.961 |
+
+Every row is in `runs/v0/log.csv`.
+
+What it shows:
+
+- **Finding markers is solved on scenes like the training ones.** One miss in 228 (recall 0.996) until step 17,000, none after.
+- **The worst corners improved most.** p95 went from 12 px at step 1,000 (some quads badly wrong) to under 1 px from step 20,000.
+- **Corner error kept falling but slowly at the end:** 0.217 → 0.207 px over the last 10,000 steps, with 0.197 at step 28,000. On about 900 corners that's close to the check's own noise. C20 (`v0_long`) tests it properly.
+- **Reading is the bottleneck.** 0.961 = 219 of 228: 9 markers found but not read. It has been flat since step 15,000.
+- **The check has saturated.** v0 scores 1.000 here, so it can no longer rank runs. The `dev` sets (harder, and with shadows) do that.
+- **Compared with the smoke run** (section 9): that run's corners were 0.36 px raw on `test_hard`. These numbers are on easier scenes, so the real comparison comes from the `dev` evaluation.
+
+Waiting on the queue (`02-plan.md`, C.4): `dev` recall against OpenCV, the failure breakdown, pose, sweeps, the noise floor (`v0_seed2`), 12 screening runs and the 60,000-step run.
+
