@@ -4,5 +4,7 @@
 # mac:
 #   pip install torch
 torch>=2.7
+# live training view: tensorboard --logdir runs
+tensorboard
 # only for scripts/14_make_figures.py
 matplotlib

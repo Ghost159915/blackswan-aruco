@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 import torch
 from torch.utils.data import DataLoader
+from torch.utils.tensorboard import SummaryWriter
 
 # running from scripts/ hides the project root, so add it for "src" imports
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,10 +18,12 @@ from src.data.scene import CLEAN, TRAIN, make_scene
 from src.data.stream import SceneStream
 from src.detectors.cnn import CNNDetector, half_precision, pick_device
 from src.evaluation.metrics import evaluate
+from src.evaluation.visualise import preview
 from src.models.losses import total_loss
 from src.models.markernet import MarkerNet
 
 VAL_SEED = 2001  # never used for training or for the test sets
+N_PREVIEW = 4  # validation scenes drawn for tensorboard, 2 clean and 2 hard
 
 
 def parse_args():
@@ -71,6 +74,14 @@ def validate(model, device, scenes):
             "err_p95_px": found["err_p95_px"], "read_recall": read["recall"]}
 
 
+def draw_preview(model, device, scenes, writer, step, out):
+    picture = preview(CNNDetector(model=model, device=device, polish=None), scenes)
+    cv2.imwrite(str(out / "preview.png"), picture)
+    # tensorboard wants rgb, opencv draws bgr
+    writer.add_image("val/preview", cv2.cvtColor(picture, cv2.COLOR_BGR2RGB), step, dataformats="HWC")
+    model.train()
+
+
 def f1(metrics):
     p, r = metrics["precision"], metrics["recall"]
     if not (p > 0 and r > 0):
@@ -115,6 +126,9 @@ def main():
     if new_log:
         log.writerow(["step", "lr", "loss", "centre", "corner", "quad", "sub",
                       "recall", "precision", "err_px", "err_p95_px", "read_recall"])
+    # purge_step: after a resume, drop anything logged past the checkpoint so the curves don't double back
+    writer = SummaryWriter(str(out), purge_step=start if start else None)
+    print(f"live view: tensorboard --logdir {out.parent}  then open http://localhost:6006")
 
     model.train()
     running, t0 = {}, time.time()
@@ -147,6 +161,10 @@ def main():
             print(f"step {done:6d}  lr {lr:.5f}  loss {running['loss']:.3f}  centre {running['centre']:.3f}  "
                   f"corner {running['corner']:.3f}  quad {running['quad']:.3f}  sub {running['sub']:.3f}  {rate:.1f} it/s",
                   flush=True)
+            for name, value in running.items():
+                writer.add_scalar(f"loss/{name}", value, done)
+            writer.add_scalar("train/lr", lr, done)
+            writer.add_scalar("train/steps_per_s", rate, done)
         if done % args.val_every == 0 or done == args.steps:
             metrics = validate(model, device, val_scenes)
             print(f"  val: recall {metrics['recall']:.3f}  precision {metrics['precision']:.3f}  "
@@ -155,12 +173,17 @@ def main():
             log.writerow([done, lr] + [running[k] for k in ("loss", "centre", "corner", "quad", "sub")]
                          + [metrics[k] for k in ("recall", "precision", "err_px", "err_p95_px", "read_recall")])
             log_file.flush()
+            for name, value in metrics.items():
+                writer.add_scalar(f"val/{name}", value, done)
+            draw_preview(model, device, val_scenes[:N_PREVIEW], writer, done, out)
+            writer.flush()
             save(out / "last.pt", model, optimizer, done, max(best, f1(metrics)))
             if f1(metrics) >= best:
                 best = f1(metrics)
                 save(out / "best.pt", model, optimizer, done, best)
             t0 = time.time()
     log_file.close()
+    writer.close()
     print(f"done, best val f1 {best:.3f}, weights in {out}")
 
 
