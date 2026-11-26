@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.detectors.cnn import half_precision, pick_device
 from src.models.markernet import MarkerNet
+from src.settings import settings
 
 SIZES = [(480, 640), (720, 1280), (1088, 1920)]  # 1080 rounded up to a multiple of 32
 YOLOV8N_GFLOPS = 8.7  # at 640x640, the usual yardstick for edge boards
@@ -22,6 +23,7 @@ def parse_args():
     parser.add_argument("--device", default=None)
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--onnx", default=None, help="write an onnx file for tensorrt, e.g. outputs/markernet.onnx")
+    parser.add_argument("--model", nargs="*", default=[], help="time an untrained variant, e.g. block=repvgg act=silu")
     return parser.parse_args()
 
 
@@ -47,10 +49,17 @@ def latency(model, x, device, runs, half):
 def main():
     args = parse_args()
     device = torch.device(args.device) if args.device else pick_device()
-    model = MarkerNet()
     if args.weights:
-        model.load_state_dict(torch.load(args.weights, map_location="cpu")["model"])
-    model.eval()
+        checkpoint = torch.load(args.weights, map_location="cpu")
+        # rebuild the network the weights were trained with
+        model = MarkerNet(**checkpoint.get("model_args", {}))
+        model.load_state_dict(checkpoint["model"])
+    else:
+        # speed doesn't depend on the weights, so any variant can be timed before training it
+        model = MarkerNet(**settings(args.model))
+    print(f"network: {model.args}")
+    # time what would be deployed: repvgg merged into plain convs
+    model.eval().deploy()
     n_params = sum(p.numel() for p in model.parameters())
     print(f"parameters: {n_params / 1e6:.2f} M ({n_params * 4 / 1e6:.1f} MB as float32)")
 

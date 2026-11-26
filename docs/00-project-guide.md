@@ -133,6 +133,7 @@ Everything the old generator does not: backgrounds, real poses, light, camera ef
 | `paste(canvas, patch, source, corners)` | Correct blend, done only inside the marker's own window for speed |
 | `place` | Finds a free spot; can push a marker up to the frame (`gap`) or let it hang over (`allow_cut`) |
 | `occlude` | Draws a strap, a blob or a covered corner over a marker |
+| `cast_shadow` | Throws a shadow across one marker: `edge`, `blinds` or `dapple`. Off in `TRAIN` and `CLEAN` (`cast_shadow` = 0), on in `test_shadow` and the shadow sweeps. When it's off it draws no random numbers, so older datasets still rebuild identically |
 | `light` | Gradient, soft-edged shadow, glare, gain and offset |
 | `camera` | Focus blur, motion blur, noise, JPEG; returns the 8-bit image |
 | `make_scene(rng, dictionary, h, w, cfg, backgrounds)` | Returns `image, labels, ignored`. `ignored` holds markers that are cut off or squashed |
@@ -140,6 +141,10 @@ Everything the old generator does not: backgrounds, real poses, light, camera ef
 Each label also carries `tilt` (degrees) and `occluded` (0, or the size of the cover as a share of the side).
 
 Run `python -m src.data.scene` to save a preview to `outputs/scene_preview.png`.
+
+### `src/data/pose.py` (markers with a known pose)
+
+`make_pose_scene` renders markers through a real camera (`camera_matrix`, 1000 px focal length) at a known rotation and position, so every label carries its true `rvec`, `tvec` and distance. `object_points` gives the marker's corners in OpenCV's IPPE_SQUARE order.
 
 ### `src/data/targets.py` (labels to what the network learns)
 
@@ -157,7 +162,11 @@ Run `python -m src.data.scene` to save a preview to `outputs/scene_preview.png`.
 
 ### `src/models/markernet.py`
 
-`MarkerNet`: grey image in, a dictionary of 4 maps out (`centre` and `corner` as logits, `quad`, `sub`). 1.83 M parameters. `python -m src.models.markernet` prints the shapes.
+`MarkerNet`: grey image in, a dictionary of 4 maps out (`centre` and `corner` as logits, `quad`, `sub`). 1.83 M parameters by default. `python -m src.models.markernet` prints the shapes.
+
+Every part is a setting: `ACTIVATIONS`, `BLOCKS` (`Block`, `RepBlock`, `InvertedBlock`, `ConvNextBlock`), attention (`SqueezeExcite`, `CoordAttention`) and `norm_layer`. `deploy()` merges RepVGG branches into single convs for inference; the detector and the benchmark call it, training never does.
+
+`src/settings.py` reads the `key=value` settings used by `--model` and `--data`.
 
 ### `src/models/losses.py`
 
@@ -178,6 +187,10 @@ Run `python -m src.data.scene` to save a preview to `outputs/scene_preview.png`.
 | `read_cells(flat)` | 6x6 cells to black or white |
 | `match_bits(bits, reference, max_wrong=1)` | Nearest pattern; returns `(id, turns, wrong bits)` or `None` |
 | `decode(image, corners, reference)` | All of the above in one call |
+
+### `src/decoding/reader.py` (adaptive reader)
+
+`read_cells_adaptive(image, corners)`: flattens the marker with a ring of its white margin, and judges each pixel against its 3-cell neighbourhood, so a shadow across the marker doesn't break reading. Returns the 6x6 cells like `decoder.read_cells`.
 
 ### `src/decoding/polish.py` (corner polish)
 
@@ -204,7 +217,8 @@ Run `python -m src.data.scene` to save a preview to `outputs/scene_preview.png`.
 | `snap` | Moves rough corners onto corner peaks |
 | `decode_heads` | Maps to markers: peaks, steps, snapping, doubles removed |
 | `read_marker` | The reader with the extra border check |
-| `CNNDetector(weights, score_thr=0.3, corner_thr=0.2, polish="edges", read_ids=True, use_snap=True, half=False)` | The whole detector. `detect(image)` returns markers in the shared format |
+| `regroup` | When snapping misses, rebuilds the quad from the corner peaks around the centre |
+| `CNNDetector(weights, score_thr=0.3, corner_thr=0.2, polish="edges", read_ids=True, use_snap=True, use_regroup=True, reader="adaptive", half=False)` | The whole detector. `detect(image)` returns markers in the shared format. `reader="global"` and `use_regroup=False` give the decoding from before 26 Nov |
 
 ### `src/evaluation/metrics.py` (the scorer)
 
@@ -235,11 +249,13 @@ Run from the project root. On Windows use `python`, on macOS `python3`.
 | `07_frame_effect.py [dir]` | Explains OpenCV's misses near the frame | 44 misses and 1156 hits explained |
 | `08_check_targets.py` | Labels to targets to labels; reader from any starting corner | Recall 1.0000, error 0.0000 px; 0 wrong |
 | `09_train.py` | Trains the network | A validation line every 1000 steps; weights in `runs/<name>/` |
-| `10_make_testsets.py` | Builds `test_clean`, `test_hard`, `test_edge` | 300 images each, about 1800 markers each |
+| `10_make_testsets.py [--only names]` | Builds the test sets (`test_clean`, `test_hard`, `test_edge`, `test_shadow`) and the `dev` sets | 300 images each, about 1800 markers each |
 | `11_evaluate.py [dirs] [--weights w]` | Every detector on every dataset. `--ablate` adds the CNN with parts switched off, `--pr` saves its precision-recall curve, `--sweep` runs robustness curves | Tables, plus JSON and CSV in `outputs/eval/` |
-| `12_benchmark.py [--weights w]` | Parameters, operations, time; `--onnx` writes a file for TensorRT | 1.83 M parameters; 6.1 / 18.4 / 41.6 GFLOPs |
+| `12_benchmark.py [--weights w] [--model ...]` | Parameters, operations, time; `--model` times an untrained variant; `--onnx` writes a file for TensorRT | 1.83 M parameters; 6.1 / 18.4 / 41.6 GFLOPs |
 | `13_corner_polish.py [dir]` | Corner polish methods on corners with known error | Edges far below subpix on small markers |
 | `14_make_figures.py [--eval dir] [--log file] [--weights w]` | Redraws every figure in `docs/figures/` | 19 PNG files |
+| `16_pose.py [dirs] [--make] [--weights w]` | Pose: builds `dev_pose` and `test_pose` with `--make`, then rotation error, position error and flip rate per detector, overall and on the markers every detector found | Two tables, plus tables by size and tilt |
+| `15_failures.py <dirs> --weights w` | Sorts every marker into read / not spotted / weak peak / wrong shape / not read / wrong id, by size, tilt, cover and shadow, with pictures in `outputs/failures/<run>/` | One table per dataset |
 
 ### Training options
 
@@ -254,8 +270,12 @@ Run from the project root. On Windows use `python`, on macOS `python3`.
 | `--backgrounds` | none | Folder of photos to mix in |
 | `--val-every` | 1000 | Steps between validations |
 | `--resume` | off | Continue from `last.pt` |
+| `--model` | defaults | Network settings as `key=value`: `widths=16,32,64,128`, `depths=1,1,2,1`, `neck=48`, `fpn=false`, `head_depth=2`, `act=relu/leakyrelu/relu6/silu/hardswish/gelu`, `block=basic/repvgg/inverted/convnext`, `attention=none/se/coord`, `norm=batch/group` |
+| `--ema` | 0 (off) | Keep a smoothed copy of the weights (e.g. `0.999`); checkpoints then hold the smoothed weights for evaluation and the raw ones for resuming |
+| `--data` | none | Changes to the training scenes as `key=value`, using any name in `TRAIN` in `scene.py`, e.g. `cast_shadow=0.3 cast_kinds=edge,blinds`. A misspelt name stops the run |
+| `--quad-gain` | 5.0 | Weight of the corner-step loss |
 
-Each run writes `last.pt`, `best.pt` and `log.csv`.
+Each run writes `last.pt`, `best.pt`, `log.csv`, the TensorBoard log, `preview.png`, and `config.json`: the full command, the git commit, every setting, and the PyTorch and OpenCV versions. Checkpoints also store the network settings, so a changed network loads back correctly.
 
 `runs/cpu_smoke/best.pt` is the checkpoint from the short CPU run described in `05-results.md`. It is there so the evaluation scripts can be tried straight away. It is not the final model.
 
@@ -284,6 +304,8 @@ The columns: precision, recall with its error bar, strict recall (corner error u
 | `test_clean` | `10_make_testsets.py`, seed 1001 | 300 images 1280x720 | Sharp markers, busy backgrounds, real poses | Is anything broken? |
 | `test_hard` | seed 1002 | 300 images 1280x720 | Every degradation at random | Overall robustness |
 | `test_edge` | seed 1003 | 300 images 1280x720 | Sharp markers pushed against the frame | The frame question, with enough markers per bin |
+| `test_shadow` | seed 1004 | 300 images 1280x720 | Sharp markers, each with a shadow thrown across it: a hard edge, blind slats or leafy blotches | Shadows, including two kinds the network never trained on |
+| `dev_clean`, `dev_hard`, `dev_edge`, `dev_shadow` | seeds 1101 to 1104 | as the matching test set | The same recipes as the test sets | **Every decision and every bit of tuning.** The test sets are only for reporting |
 | sweeps | `11_evaluate.py --sweep`, seeds 3000+ | 60 scenes of 5 markers per level | One condition changed at a time | Robustness curves |
 | validation | inside `09_train.py`, seed 2001 | 80 scenes | Half clean, half hard | Picking the best checkpoint |
 | training | `SceneStream` | endless | `TRAIN` settings | Training |

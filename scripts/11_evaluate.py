@@ -37,6 +37,10 @@ SWEEPS = {
     "shadow": [(s, {"shadow": float(s)}) for s in (0, 1)],
     "glare": [(s, {"glare": float(s)}) for s in (0, 1)],
     "side px": [(f"{a}-{b}", {"side": (a, b)}) for a, b in ((12, 16), (16, 24), (24, 40), (40, 80), (80, 160))],
+    # new sweeps go at the end, the seed of each sweep comes from its position in this list
+    "shadow edge strength": [(s, {"cast_shadow": 1.0 if s else 0.0, "cast_kinds": ("edge",), "cast_strength": (s, s),
+                                  "cast_softness": (0.3, 1.0)}) for s in (0, 0.3, 0.5, 0.7, 0.85)],
+    "shadow kind": [(k, {"cast_shadow": 1.0, "cast_kinds": (k,)}) for k in ("edge", "blinds", "dapple")],
 }
 
 
@@ -46,9 +50,11 @@ def parse_args():
     parser.add_argument("--weights", default=None, help="checkpoint from 09_train.py; leave out for opencv only")
     parser.add_argument("--score-thr", type=float, default=0.3)
     parser.add_argument("--ablate", action="store_true", help="also score the cnn with parts switched off")
+    parser.add_argument("--cnn-only", action="store_true", help="skip the opencv rows, e.g. when screening many runs")
     parser.add_argument("--pr", action="store_true", help="save the cnn's precision-recall curve")
     parser.add_argument("--sweep", action="store_true", help="robustness curves instead of saved datasets")
     parser.add_argument("--sweep-scenes", type=int, default=60)
+    parser.add_argument("--only-sweep", default=None, help="run only sweeps whose name contains this, e.g. shadow")
     parser.add_argument("--out", default="outputs/eval")
     return parser.parse_args()
 
@@ -74,6 +80,8 @@ def build_detectors(args):
         "opencv_border0+rejected": (opencv_variants.make("opencv_border0", keep_rejected=True), ["candidate"]),
         "opencv_apriltag": (opencv_variants.make("opencv_apriltag"), ["final"]),
     }
+    if args.cnn_only:
+        detectors = {}
     if args.weights:
         # imported here so the opencv rows still run on a machine without pytorch
         from src.detectors.cnn import CNNDetector
@@ -83,7 +91,13 @@ def build_detectors(args):
             # one part switched off per row, to see what each part adds
             detectors["cnn_subpix"] = (CNNDetector(args.weights, score_thr=thr, polish="subpix"), ["final"])
             detectors["cnn_raw"] = (CNNDetector(args.weights, score_thr=thr, polish=None), ["candidate", "final"])
-            detectors["cnn_raw_no_snap"] = (CNNDetector(args.weights, score_thr=thr, polish=None, use_snap=False), ["candidate"])
+            detectors["cnn_raw_no_snap"] = (CNNDetector(args.weights, score_thr=thr, polish=None, use_snap=False,
+                                                        use_regroup=False), ["candidate"])
+            # the decoding before 26 nov, to credit the regrouping and the adaptive reader separately
+            detectors["cnn_no_regroup"] = (CNNDetector(args.weights, score_thr=thr, use_regroup=False), ["candidate", "final"])
+            detectors["cnn_global_reader"] = (CNNDetector(args.weights, score_thr=thr, reader="global"), ["final"])
+            detectors["cnn_old_decoding"] = (CNNDetector(args.weights, score_thr=thr, use_regroup=False, reader="global"),
+                                             ["candidate", "final"])
     return detectors
 
 
@@ -137,6 +151,8 @@ def evaluate_dataset(name, scenes, detectors, out_dir, args):
                 "err_median_px": summary["err_median_px"], "err_p95_px": summary["err_p95_px"],
                 "perimeter_ratio": summary["mean_perimeter_ratio"], "ms_per_image": ms,
                 "bins": {key: recall_by_bin(rows, key, edges) for key, edges in BINS.items()},
+                # one flag per marker, in a fixed order, so two runs can be compared marker by marker later
+                "found": [bool(r["found"]) for r in rows],
             }
         if det_name == "cnn" and args.pr:
             # the curve needs the weak detections too, so run once more with the bar on the floor
@@ -158,7 +174,7 @@ def evaluate_dataset(name, scenes, detectors, out_dir, args):
             print(f"  {det_name:18s} " + "   ".join(cells))
 
     if ("cnn", "final") in tables:
-        for other in ("opencv", "opencv_border0"):
+        for other in [o for o in ("opencv", "opencv_border0") if (o, "final") in tables]:
             p = paired(tables[("cnn", "final")], tables[(other, "final")])
             print(f"\ncnn vs {other}, same markers: both {p['both']}, only cnn {p['only_a']}, "
                   f"only {other} {p['only_b']}, neither {p['neither']}, sign test p = {p['p_value']:.4f}")
@@ -172,6 +188,8 @@ def run_sweeps(detectors, out_dir, args):
     names = [n for n, (_, levels) in detectors.items() if "final" in levels]
     report = {}
     for s, (sweep, levels) in enumerate(SWEEPS.items()):
+        if args.only_sweep and args.only_sweep not in sweep:
+            continue
         print(f"\n{sweep}: final-level recall")
         print(f"{'level':>10s} {'n':>5s} " + " ".join(f"{n:>16s}" for n in names))
         for l, (level, change) in enumerate(levels):
@@ -187,7 +205,9 @@ def run_sweeps(detectors, out_dir, args):
                 row[name] = {"recall": summary["recall"], "precision": summary["precision"]}
             print(f"{str(level):>10s} {n:5d} " + " ".join(f"{row[name]['recall']:16.3f}" for name in names))
             report[f"{sweep}/{level}"] = {"n": n, **row}
-    with open(out_dir / "sweeps.json", "w") as f:
+    # a partial run gets its own file so it can't overwrite the full one
+    name = f"sweeps_{args.only_sweep.replace(' ', '_')}.json" if args.only_sweep else "sweeps.json"
+    with open(out_dir / name, "w") as f:
         json.dump(report, f, indent=1)
 
 

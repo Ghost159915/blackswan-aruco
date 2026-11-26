@@ -520,7 +520,10 @@ def fig_sweeps(folder):
     for key, row in report.items():
         sweep, level = key.rsplit("/", 1)
         sweeps.setdefault(sweep, []).append((level, row))
-    fig, axes = plt.subplots(3, 3, figsize=(11.6, 8.6), sharey=True)
+    rows = -(-len(sweeps) // 3)  # round up
+    fig, axes = plt.subplots(rows, 3, figsize=(11.6, 2.9 * rows), sharey=True, squeeze=False)
+    for ax in axes.flat[len(sweeps):]:
+        ax.set_visible(False)
     for ax, (sweep, levels) in zip(axes.flat, sweeps.items()):
         x = np.arange(len(levels))
         for row in ("opencv_border0", "cnn"):

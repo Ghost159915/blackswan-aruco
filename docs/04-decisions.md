@@ -462,6 +462,56 @@ When a decision changes, add a new entry and mark the old one "replaced by Dxx".
 ### D72. Training stops on day 24
 - **Why:** the PC is sold on 22 Dec. The last days are for measuring and writing, which need no graphics card.
 
+### D80. Network parts as interchangeable settings (26 Nov)
+- **Chose:** `--model` settings for the activation (`relu`, `leakyrelu`, `relu6`, `silu`, `hardswish`, `gelu`), the block (`basic`, `repvgg`, `inverted`, `convnext`), attention (`none`, `se`, `coord`) and normalisation (`batch`, `group`); and `--ema` for averaged weights.
+- **Over:** editing the code for each variant, or picking the parts from published benchmarks.
+- **Why:** parts that win on ImageNet or COCO don't necessarily win on a small, synthetic, black-and-white pattern task, so each is measured here. As settings, every result is tied to an exact, reloadable network. RepVGG is included because it is built for edge devices: trained with branches, deployed as plain 3x3 convs (merge checked: the outputs agree to 2e-7).
+- **Expectation, written down first:** fractions of a point each, often within the noise floor. Data and decoding changes have been far larger so far (shadowed markers went from 0.42 to 0.85 read by fixing decoding alone). So the parts come after the data experiments, and each is reported with its speed cost.
+- **Not built:** PAN and BiFPN necks, because there is only one output size.
+- **Safety:** the default network is unchanged, so existing checkpoints load exactly. A misspelt part name stops the run.
+
+### D79. Run the live demo on the Mac (26 Nov)
+- **Chose:** the MacBook Air, with its own camera and the marker on the iPhone screen, or the iPhone through Continuity Camera.
+- **Over:** the iPhone as a webcam for the Windows PC, which needs a third-party bridge app (free tiers are limited to 720p or less).
+- **Why:** no bridge app, it can be shown in person, and it outlives the PC (sold 22 Dec). The detector already runs on Apple's GPU (`mps`).
+- **Cost:** weights copied from the PC; Center Stage must be off so the lens settings stay fixed; Mac frame rates are not reported as speed results.
+
+### D78. Pose from corners and a geometric solver (26 Nov)
+- **Chose:** every detector's 4 corners go through the same solver, `cv2.solvePnPGeneric` with IPPE_SQUARE, on synthetic markers rendered through a known camera, so the true pose is exact.
+- **Over:** a network head that predicts pose directly (kept as one later experiment).
+- **Why:** the geometry is known exactly, so there's nothing to learn. A direct head would only work for the camera it was trained on, and can't reach sub-pixel precision. With a shared solver, pose differences come only from the corners, which keeps the comparison fair.
+- **Flip rate:** a flat square seen nearly head-on has two poses that look alike. A pose more than 10° off, while the other solution was within 10°, counts as flipped and is reported separately, so a few flips don't hide inside an average.
+- **Evidence:** smoke-run weights on `dev_pose`: median rotation error 0.09° (CNN) against 0.35° (OpenCV); flips 1.2% against 3.2%. OpenCV with the edge polish also gets 0.10° and 1.2%.
+
+### D77. Rebuild the quad from the corner peaks when snapping misses (26 Nov)
+- **Chose:** `regroup` in `src/detectors/cnn.py`. If fewer than 4 rough corners found a corner peak to snap to, search the corner peaks at 0.5 to 2 times the rough corner distance from the centre. Then pick the 4 that best form a plausible view of a square: spread round the centre, no gap under 35° or over 145°, convex, centred. The rough quad stays if none fits.
+- **Over:** a bigger snap radius (it would start snapping to the wrong corner of the same marker past half a side); or a new head where corners vote for their centre (more work, and needs retraining).
+- **Why:** the failure pictures showed the corner heatmap had a peak on every true corner of the wrong-shape markers. Only the long arrows from the centre were off, sometimes by 45°. The information was already there; the decoding wasn't using it.
+- **Evidence:** "wrong shape" on `dev_clean` fell from 0.053 to 0.000, and read went from 0.898 to 1.000, with the same network.
+
+### D76. Read markers with an adaptive cut-off (26 Nov)
+- **Chose:** `read_cells_adaptive` in `src/decoding/reader.py`. Flatten the marker plus 1 cell of its white margin; mark each pixel white if it's brighter than the average of a 3-cell-wide neighbourhood; a cell is white if most of its middle is.
+- **Over:** one cut-off for the whole marker (`decoder.read_cells`, kept unchanged); a 3x3-cell neighbourhood rule; dividing out an estimated light field. All were tried with true corners.
+- **Why:** a shadow across a marker makes shaded white cells darker than unshaded black ones' surroundings, so no single cut-off works. A local one does.
+- **Evidence:** with true corners on `test_shadow` the old reader read 51% of markers, with 22 wrong ids. The adaptive one read 92%, with 1. On clean sets both read 100%.
+- **Tuning:** window 1.5 to 4 cells and offset −2 to +2 were tried on `dev_hard` and `dev_shadow` (not the test sets). The best settings were within one standard error of each other, so the plainest near the top was taken: 3 cells, no offset.
+- **Fairness:** the reader can also read OpenCV's squares. Experiment C23 measures that, so the shadow gain is credited to the right part.
+
+### D75. Dissect the detector part by part, starting from its failures (26 Nov)
+- **Chose:** phase C becomes "dissect and improve": remove, replace or add one part at a time, ordered by a breakdown of the failures. Network and scene changes are command-line settings, the full setup is saved with every run, and decisions are made on a `dev` set.
+- **Over:** trying popular tricks one after another, or editing the code for each variant.
+- **Why:** the brief rewards analysis. A breakdown says which part is losing markers, so the effort goes where the loss is. Settings instead of edits mean every result can be traced to an exact setup.
+- **First evidence:** on the smoke-run weights the network spots 99.9% of markers. The losses are wrong-shaped quads (45° quads with corners on the side midpoints) and unread markers under shadow (the reader's single cut-off). Both are in decoding, not in the network.
+- **Bug found on the way:** checkpoints saved `model_args` as empty. Fixed; old checkpoints still load.
+
+### D74. A shadow test set with shadow kinds the network never trained on (26 Nov)
+- **Chose:** `test_shadow` (seed 1004) and two sweeps. Every marker gets a shadow thrown across it: a hard edge, blind slats or leafy blotches, 40–85% darker. Blinds and blotches are kept out of training.
+- **Over:** reusing the training shadows, which are soft and rarely cross a marker. In the smoke run's sweep they barely bothered OpenCV (0.99).
+- **Why:** a shadow edge across the border is the classic failure of thresholding, so it's a fair place to compare. Testing only on shadows the network trained on would mostly test whether it memorised our generator. Keeping two kinds out turns the set into an "unseen condition" test. A later experiment adds them to training and measures the difference.
+- **Why synthetic:** no printer was to hand. It supports the real tests (own photos, Shadow-ArUco) and does not replace them.
+- **Evidence it's hard:** a first check on about 200 markers per kind gave OpenCV with the frame rule off 0.52–0.60, and the smoke-run CNN 0.39–0.45, against 1.000 and 0.874 with no shadow.
+- **Safety:** existing datasets rebuild byte-for-byte; checked on the first 12 images of each test set.
+
 ### D73. Figures are drawn by a script, from stored numbers (26 Nov)
 - **Chose:** `scripts/14_make_figures.py` draws every figure in `docs/figures/`. Measurements that are slow to repeat are kept in `docs/figures/data/`.
 - **Over:** screenshots, or figures made by hand.

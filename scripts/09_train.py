@@ -1,6 +1,8 @@
 import argparse
 import csv
+import json
 import math
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -8,6 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
+from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 
@@ -21,6 +24,7 @@ from src.evaluation.metrics import evaluate
 from src.evaluation.visualise import preview
 from src.models.losses import total_loss
 from src.models.markernet import MarkerNet
+from src.settings import settings
 
 VAL_SEED = 2001  # never used for training or for the test sets
 N_PREVIEW = 4  # validation scenes drawn for tensorboard, 2 clean and 2 hard
@@ -40,7 +44,19 @@ def parse_args():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--device", default=None)
     parser.add_argument("--resume", action="store_true")
+    # key=value pairs, e.g. --model se=true widths=16,32,64,128 (plain pairs survive powershell, json doesn't)
+    parser.add_argument("--model", nargs="*", default=[], help="network settings, e.g. se=true fpn=false")
+    parser.add_argument("--data", nargs="*", default=[], help="training-scene changes, e.g. cast_shadow=0.3")
+    parser.add_argument("--quad-gain", type=float, default=5.0)
+    parser.add_argument("--ema", type=float, default=0.0, help="keep a smoothed copy of the weights, e.g. 0.999; 0 = off")
     return parser.parse_args()
+
+
+def git_commit():
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return "unknown"
 
 
 def lr_at(step, total, base, warmup=300):
@@ -89,9 +105,14 @@ def f1(metrics):
     return 2 * p * r / (p + r)
 
 
-def save(path, model, optimizer, step, best):
-    torch.save({"model": model.state_dict(), "model_args": {}, "optimizer": optimizer.state_dict(),
-                "step": step, "best": best}, path)
+def save(path, model, ema, optimizer, step, best):
+    # "model" is what gets evaluated: the smoothed copy when ema is on
+    checkpoint = {"model": (ema.module if ema else model).state_dict(), "model_args": model.args,
+                  "optimizer": optimizer.state_dict(), "step": step, "best": best}
+    if ema:
+        checkpoint["train_model"] = model.state_dict()  # the raw weights, to carry on training from
+        checkpoint["ema"] = ema.state_dict()
+    torch.save(checkpoint, path)
 
 
 def main():
@@ -101,18 +122,45 @@ def main():
     device = torch.device(args.device) if args.device else pick_device()
     print(f"device: {device}")
 
-    model = MarkerNet().to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
-    start, best = 0, 0.0
+    model_args = settings(args.model)
+    data_changes = settings(args.data)
+    unknown = set(data_changes) - set(TRAIN)
+    if unknown:
+        # a typo would otherwise train on the default scenes without a word
+        raise ValueError(f"no scene setting called {sorted(unknown)}")
+    for key, value in data_changes.items():
+        # cast_kinds=edge has no comma but must still be a list
+        if isinstance(TRAIN[key], (tuple, list)) and not isinstance(value, list):
+            data_changes[key] = [value]
+    checkpoint = None
     if args.resume and (out / "last.pt").exists():
         checkpoint = torch.load(out / "last.pt", map_location="cpu")
-        model.load_state_dict(checkpoint["model"])
+        # the network must be rebuilt exactly as it was saved
+        model_args = checkpoint.get("model_args", {})
+    model = MarkerNet(**model_args).to(device)
+    print(f"network: {model.args}, {sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters")
+    if data_changes:
+        print(f"training scenes changed: {data_changes}")
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    # a running average of recent weights: often a little better than the last step's weights
+    ema = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(args.ema), use_buffers=True) if args.ema else None
+    start, best = 0, 0.0
+    if checkpoint is not None:
+        model.load_state_dict(checkpoint.get("train_model", checkpoint["model"]))
+        if ema and "ema" in checkpoint:
+            ema.load_state_dict(checkpoint["ema"])
         optimizer.load_state_dict(checkpoint["optimizer"])
         start, best = checkpoint["step"], checkpoint["best"]
         print(f"resumed from step {start}, best f1 {best:.3f}")
 
     # a new seed after a resume, otherwise the same scenes would come round again
-    stream = SceneStream(args.size, seed=args.seed + start, background_dir=args.backgrounds)
+    stream = SceneStream(args.size, seed=args.seed + start, cfg=dict(TRAIN, **data_changes),
+                         background_dir=args.backgrounds)
+    # everything needed to repeat this run, next to its weights
+    config = {"command": " ".join(sys.argv), "commit": git_commit(), "args": vars(args), "network": model.args,
+              "scene_changes": data_changes, "torch": torch.__version__, "opencv": cv2.__version__}
+    with open(out / ("config_resumed.json" if start else "config.json"), "w") as f:
+        json.dump(config, f, indent=1)
     loader = DataLoader(stream, batch_size=args.batch, num_workers=args.workers,
                         persistent_workers=args.workers > 0, pin_memory=device.type == "cuda")
     val_scenes = make_val_set(args.val_scenes, args.size)
@@ -143,13 +191,15 @@ def main():
         with half_precision(device, use_amp):
             output = model(images)
         # the loss runs in full precision: half floats are too coarse for log()
-        loss, parts = total_loss({k: v.float() for k, v in output.items()}, target)
+        loss, parts = total_loss({k: v.float() for k, v in output.items()}, target, args.quad_gain)
         optimizer.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
         scaler.step(optimizer)
         scaler.update()
+        if ema:
+            ema.update_parameters(model)
 
         # smoothed so the printed numbers don't jump with every batch
         for name, value in {"loss": loss, **parts}.items():
@@ -166,7 +216,8 @@ def main():
             writer.add_scalar("train/lr", lr, done)
             writer.add_scalar("train/steps_per_s", rate, done)
         if done % args.val_every == 0 or done == args.steps:
-            metrics = validate(model, device, val_scenes)
+            judged = ema.module if ema else model
+            metrics = validate(judged, device, val_scenes)
             print(f"  val: recall {metrics['recall']:.3f}  precision {metrics['precision']:.3f}  "
                   f"corner err {metrics['err_px']:.2f} px (p95 {metrics['err_p95_px']:.2f})  "
                   f"read {metrics['read_recall']:.3f}", flush=True)
@@ -175,12 +226,12 @@ def main():
             log_file.flush()
             for name, value in metrics.items():
                 writer.add_scalar(f"val/{name}", value, done)
-            draw_preview(model, device, val_scenes[:N_PREVIEW], writer, done, out)
+            draw_preview(judged, device, val_scenes[:N_PREVIEW], writer, done, out)
             writer.flush()
-            save(out / "last.pt", model, optimizer, done, max(best, f1(metrics)))
+            save(out / "last.pt", model, ema, optimizer, done, max(best, f1(metrics)))
             if f1(metrics) >= best:
                 best = f1(metrics)
-                save(out / "best.pt", model, optimizer, done, best)
+                save(out / "best.pt", model, ema, optimizer, done, best)
             t0 = time.time()
     log_file.close()
     writer.close()

@@ -32,6 +32,10 @@ TRAIN = {
     "noise": (0.0, 10.0),
     "jpeg": (35, 95),
     "jpeg_chance": 0.3,
+    "cast_shadow": 0.0,  # chance a marker gets a shadow thrown right across it; off in training for now
+    "cast_kinds": ("edge", "blinds", "dapple"),
+    "cast_strength": (0.4, 0.85),  # share of the light the shadow takes away
+    "cast_softness": (0.3, 3.0),  # px, blur of the shadow's edge
 }
 
 # same generator with every degradation switched off and markers fully in view
@@ -241,6 +245,43 @@ def occlude(rng, canvas, corners, share):
         cv2.rectangle(canvas, tuple(map(int, middle - half)), tuple(map(int, middle + half)), level, -1)
 
 
+def cast_shadow(rng, canvas, corners, kind, cfg):
+    # a shadow falling across this marker: a hard edge, blind slats, or leafy blotches
+    h, w = canvas.shape
+    side = np.linalg.norm(corners - np.roll(corners, -1, axis=0), axis=1).mean()
+    cx, cy = corners.mean(axis=0)
+    reach = side * rng.uniform(0.9, 1.6)  # radius of the shadowed patch
+    fade = 0.4 * side
+    x0, x1 = int(max(cx - reach - fade, 0)), int(min(cx + reach + fade + 1, w))
+    y0, y1 = int(max(cy - reach - fade, 0)), int(min(cy + reach + fade + 1, h))
+    if x1 <= x0 or y1 <= y0:
+        return
+    # a row and a column, numpy spreads them over the patch
+    ys, xs = np.ogrid[y0:y1, x0:x1]
+    xs, ys = xs.astype(np.float32) - cx, ys.astype(np.float32) - cy
+    angle = rng.uniform(0, np.pi)
+    across = xs * np.cos(angle) + ys * np.sin(angle)  # px, measured across the shadow lines
+    if kind == "edge":
+        # the line passes near the centre, so it always cuts the marker
+        hard = across > rng.uniform(-0.25, 0.25) * side
+    elif kind == "blinds":
+        period = max(4.0, rng.uniform(0.25, 0.9) * side)
+        hard = (across / period + rng.uniform()) % 1.0 < rng.uniform(0.3, 0.6)
+    else:
+        # blobs about a third of a marker wide, cut at a random level
+        cells = max(4, int(round(2 * reach / (0.3 * side))))
+        grid = rng.uniform(-1, 1, size=(cells, cells)).astype(np.float32)
+        blobs = cv2.resize(grid, (x1 - x0, y1 - y0), interpolation=cv2.INTER_CUBIC)
+        hard = blobs > rng.uniform(-0.3, 0.3)
+    mask = np.broadcast_to(hard, (y1 - y0, x1 - x0)).astype(np.float32)
+    softness = rng.uniform(*cfg["cast_softness"])
+    if softness > 0.05:
+        mask = cv2.GaussianBlur(mask, (0, 0), softness)
+    # fade the patch out at its rim so it doesn't end in a hard circle
+    mask *= np.clip((reach + fade - np.sqrt(xs ** 2 + ys ** 2)) / fade, 0.0, 1.0)
+    canvas[y0:y1, x0:x1] *= 1.0 - rng.uniform(*cfg["cast_strength"]) * mask
+
+
 def soft_region(rng, h, w):
     # a half plane with a blurred edge, used for shadows
     angle = rng.uniform(0, 2 * np.pi)
@@ -248,7 +289,9 @@ def soft_region(rng, h, w):
     point = rng.uniform([0.2 * w, 0.2 * h], [0.8 * w, 0.8 * h])
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
     signed = (xs - point[0]) * normal[0] + (ys - point[1]) * normal[1]
-    return 1.0 / (1.0 + np.exp(-signed / rng.uniform(1.0, 15.0)))
+    # far from the edge exp() overflows to inf, and 1 / inf = 0 is the right answer, so no warning
+    with np.errstate(over="ignore"):
+        return 1.0 / (1.0 + np.exp(-signed / rng.uniform(1.0, 15.0)))
 
 
 def light(rng, canvas, cfg):
@@ -305,6 +348,7 @@ def camera(rng, canvas, cfg):
 def make_scene(rng, dictionary, h, w, cfg=TRAIN, backgrounds=None):
     canvas = make_background(rng, backgrounds, h, w)
     labels, ignored, placed = [], [], []
+    records = []  # every pasted marker, in the order it was placed
     n_markers = int(rng.integers(cfg["n_markers"][0], cfg["n_markers"][1] + 1))
     ids = rng.choice(50, size=n_markers, replace=False)
     # biggest first, they are the hardest to fit
@@ -327,6 +371,7 @@ def make_scene(rng, dictionary, h, w, cfg=TRAIN, backgrounds=None):
         patch, source = marker_patch(dictionary, int(marker_id), cell_px, quiet, black, white)
         paste(canvas, patch, source, corners)
         record = {"corners": corners, "id": int(marker_id), "tilt": tilt, "occluded": 0.0}
+        records.append(record)
         if rng.uniform() < cfg["occlusion"]:
             record["occluded"] = float(rng.uniform(*cfg["occlusion_size"]))
             occlude(rng, canvas, corners, record["occluded"])
@@ -335,6 +380,12 @@ def make_scene(rng, dictionary, h, w, cfg=TRAIN, backgrounds=None):
             labels.append(record)
         else:
             ignored.append(record)
+    # checked first so no random numbers are drawn when it's off, which keeps older datasets reproducible
+    if cfg["cast_shadow"] > 0:
+        for record in records:
+            if rng.uniform() < cfg["cast_shadow"]:
+                record["shadow"] = cfg["cast_kinds"][rng.integers(len(cfg["cast_kinds"]))]
+                cast_shadow(rng, canvas, record["corners"], record["shadow"], cfg)
     light(rng, canvas, cfg)
     return camera(rng, canvas, cfg), labels, ignored
 

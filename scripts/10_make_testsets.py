@@ -23,6 +23,13 @@ SETS = {
     "test_hard": (1002, dict(TRAIN, **FAIR)),
     # sharp markers pushed right up to the frame, about 300 per edge_rel bin
     "test_edge": (1003, dict(CLEAN, **FAIR, near_frame=1.0)),
+    # sharp markers, each with a shadow thrown across it; blinds and dapple are never seen in training
+    "test_shadow": (1004, dict(CLEAN, **FAIR, cast_shadow=1.0)),
+    # development sets: same recipes, new seeds. every decision is made on these, the test sets only report
+    "dev_clean": (1101, dict(CLEAN, **FAIR)),
+    "dev_hard": (1102, dict(TRAIN, **FAIR)),
+    "dev_edge": (1103, dict(CLEAN, **FAIR, near_frame=1.0)),
+    "dev_shadow": (1104, dict(CLEAN, **FAIR, cast_shadow=1.0)),
 }
 
 
@@ -30,7 +37,7 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--images", type=int, default=300)
     parser.add_argument("--backgrounds", default=None, help="folder of photos never used for training")
-    parser.add_argument("--only", default=None, choices=list(SETS))
+    parser.add_argument("--only", nargs="+", default=None, choices=list(SETS))
     return parser.parse_args()
 
 
@@ -48,7 +55,7 @@ def main():
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     backgrounds = load_backgrounds(args.backgrounds) if args.backgrounds else None
     for name, (seed, cfg) in SETS.items():
-        if args.only and name != args.only:
+        if args.only and name not in args.only:
             continue
         rng = np.random.default_rng(seed)
         out_dir = Path("data") / name
