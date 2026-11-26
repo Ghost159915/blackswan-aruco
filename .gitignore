@@ -12,3 +12,6 @@ __pycache__/
 # editor settings are per machine
 .vscode/
 .ghost/
+
+# training runs and weights, rebuilt by scripts/09_train.py
+/runs/

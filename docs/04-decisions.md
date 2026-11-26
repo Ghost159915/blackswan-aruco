@@ -1,0 +1,469 @@
+# Decision log
+
+Every decision in the project so far, with what was chosen, what it was chosen over, and why.
+Decisions made before 26 Nov come from the lesson and session notes. Decisions marked **26 Nov** were made in the review session and are implemented in the new files.
+
+How to read an entry:
+
+- **Chose:** what we do
+- **Over:** what we could have done
+- **Why:** the reasoning
+- **Evidence:** a measurement or test, where one exists
+- **State:** kept, replaced, or to be tested
+
+When a decision changes, add a new entry and mark the old one "replaced by Dxx". Do not edit history.
+
+---
+
+## A. Scope and method
+
+### D1. The detector outputs 4 corners per marker
+- **Chose:** 4 corners, clockwise.
+- **Over:** bounding boxes.
+- **Why:** corners are what pose estimation needs, and they are what OpenCV returns, so the two can be compared number for number. A box around a tilted marker says little about where the marker is.
+- **State:** kept. Boxes remain the fallback if corners can't be made to work.
+
+### D2. Compare at two levels: candidate and final
+- **Chose:** candidate level (found a marker-shaped thing, id ignored) and final level (found it and read the right id).
+- **Over:** one headline number.
+- **Why:** OpenCV throws away candidates that fail decoding. A detection-only network has no such filter. Comparing a bare network with full OpenCV on precision would be unfair to the network; comparing only at candidate level would hide what reading costs.
+- **State:** kept.
+
+### D3. The network finds and traces; plain code reads
+- **Chose:** the network does "spot" and "corners". A hand-written reader turns corners into an id.
+- **Over:** a network that also outputs the id.
+- **Why:** reading is a lookup in a table of 50 patterns. It needs no learning, it can be tested with perfect inputs, and it gives a strong "not a marker" filter for free. The brief marks id recognition as optional.
+- **Evidence:** reader gets 1200 of 1200 with perfect corners.
+- **State:** kept.
+
+### D4. Build the evaluation before any model
+- **Chose:** labels, scorer, scorer tests, baseline, then the network.
+- **Over:** network first.
+- **Why:** without a trusted scorer you can't tell a better model from a lucky one. The brief says method matters more than score.
+- **State:** kept. It is the reason the review could re-measure everything in an hour.
+
+### D5. One change per experiment, prediction first
+- **Chose:** change one thing, write down what you expect, then compare.
+- **Over:** changing several things until the number improves.
+- **Why:** with several changes you can't say which one helped. A prediction written first shows whether you understand the system or got lucky.
+- **Evidence:** the half-pixel test: predicted 0.6 to 0.9 px, measured 0.74 px.
+- **State:** kept. The padding experiment broke this rule by accident (it changed distance to the frame and image size together), and that is why it could not find the cause. See D35.
+
+### D6. Baselines are frozen; improvements are new rows
+- **Chose:** the baseline is one detector, one setting, one dataset, written down once.
+- **Over:** improving the baseline in place.
+- **Why:** tuning OpenCV until it scores 100% on these 200 images would be fitting the test set. Every later result needs a fixed point to be compared with.
+- **State:** kept.
+
+### D7. Test data is never used for tuning
+- **Chose:** three separate pools: training (endless, small seeds), validation (seed 2001), test (seeds 1001 to 1003, sweeps 3000+).
+- **Over:** picking settings on the test set.
+- **Why:** a score on data you tuned on is too optimistic. It is an exam the student has already seen.
+- **State:** kept. **26 Nov:** seed ranges reserved in code.
+
+---
+
+## B. Data and labels
+
+### D8. Train on synthetic images
+- **Chose:** markers pasted onto backgrounds by our own generator.
+- **Over:** collecting and hand-labelling photos.
+- **Why:** unlimited images, exact labels, and difficulty we control. Hand labels are good to about 1 px at best, which is worse than the accuracy we want to measure.
+- **Cost:** the gap between synthetic and real images. See D21 and the plan's real-photo phase.
+- **State:** kept.
+
+### D9. Labels are the corners we chose, never OpenCV's output
+- **Chose:** the generator's own corners.
+- **Over:** running OpenCV on the image and using what it returns.
+- **Why:** OpenCV labels would be circular: the baseline would score itself. They would also be missing for every marker OpenCV fails on, and those are the markers the comparison is about.
+- **Evidence:** OpenCV's corners sit 0.1 to 0.2 px inside the true ones (D13). Labels taken from OpenCV would carry that bias into the network.
+- **State:** kept.
+
+### D10. Pixel centres sit at whole numbers
+- **Chose:** a pixel's centre is at (i, j). An S-pixel image runs from -0.5 to S - 0.5.
+- **Over:** pixel corners at whole numbers.
+- **Why:** this is OpenCV's own convention. Mixing the two shifts every corner by half a pixel.
+- **Evidence:** right convention 0.20 px mean error; wrong one 0.74 px, all errors pointing the same way.
+- **State:** kept. **26 Nov:** the same rule is applied when going between the image and the network's 1/4-size maps (D46).
+
+### D11. Corners are listed from the marker's own top-left, clockwise
+- **Chose:** TL, TR, BR, BL of the pattern, wherever that ends up in the image.
+- **Over:** starting from the corner that is top-left in the image.
+- **Why:** it is what OpenCV reports after decoding, and it is what pose estimation needs.
+- **State:** kept for labels and for final-level output. The network itself is not asked to know this order (D44).
+
+### D12. Marker sizes are drawn log-uniform, 20 to 200 px
+- **Chose:** every doubling of size gets the same share.
+- **Over:** uniform sizes.
+- **Why:** apparent size goes with 1 / distance, so this matches a camera at random distances. It also gives enough small markers, the hard case: 30% under 40 px against 11% with uniform sizes.
+- **State:** kept. Training uses 14 to 220 px, slightly wider than the test range, so the edges of the range are not the edges of what the network has seen.
+
+### D13. Trust the labels over OpenCV when they disagree by 0.2 px
+- **Chose:** treat the 0.2 px inward offset as OpenCV's bias.
+- **Over:** treating it as a label error.
+- **Why and evidence (26 Nov):** an area-exact render gives the same offset as the bilinear warp (0.08 to 0.19 px per edge with sub-pixel refinement, 0.35 to 0.42 px without). So the render is not the cause. OpenCV traces the outermost black pixels, which lie inside the true edge.
+- **State:** kept, and now proven. The earlier guess (warp rounding) is withdrawn.
+
+### D14. Tilt by moving each corner up to 15% of the side
+- **Chose (22 Nov):** corner jitter as a cheap stand-in for perspective.
+- **Why then:** quick, and every convex quad is a possible view of a square.
+- **Problem:** the mix of shapes is wrong. A marker at 60° is half as wide as it is tall; 15% jitter never gets there.
+- **State:** kept for `synthetic_v1` and `v2`, which are frozen. **Replaced for new data by D15.**
+
+### D15. Tilt by a real 3D pose (26 Nov)
+- **Chose:** turn a square in 3D (tilt up to 65°, any spin), view it through a pinhole camera at 1.5 to 15 side-lengths away, scale to the wanted size.
+- **Over:** more jitter.
+- **Why:** it produces the views a camera produces, in sensible proportions, and the tilt angle can be saved with the label so recall can be reported by tilt.
+- **State:** in `pose_corners`, `src/data/scene.py`.
+
+### D16. Markers never overlap; overlap is tested with circles
+- **Chose:** bounding circles that include the quiet zone, with up to 50 tries per marker.
+- **Over:** exact polygon overlap tests.
+- **Why:** simple and safe. It sometimes rejects a spot that would have fitted, which costs nothing.
+- **Consequence:** greedy matching in the scorer is safe, because two labels are never on top of each other.
+- **State:** kept.
+
+### D17. Each marker id appears once per image
+- **Chose:** ids drawn without replacement.
+- **Why:** with duplicate ids, "right place, wrong marker" could be scored as correct at final level.
+- **State:** kept.
+
+### D18. Render each marker near its final size
+- **Chose:** draw the patch at about the size it will have in the image.
+- **Over:** drawing one big marker and shrinking it.
+- **Why:** shrinking a lot with bilinear sampling skips pixels and gives jagged edges that no lens produces.
+- **State:** kept. In the new generator the patch is drawn at the longest side, so the warp only ever shrinks a little.
+
+### D19. On a collision keep the size, move the marker
+- **Chose (v2):** redraw only the position.
+- **Over (v1):** redraw size and position.
+- **Why:** big markers collide more. Redrawing the size quietly swapped them for small ones.
+- **Evidence:** v1 had 51% / 32% / 17% in the three size bins against an expected 30% / 30% / 40%.
+- **State:** kept.
+
+### D20. A 1920x1080 canvas for v2
+- **Chose:** a bigger canvas.
+- **Over:** placing large markers first, or more tries.
+- **Why:** two 200 px markers can't fit on 640x480 at all. Order and retries can't create space.
+- **Evidence:** ordering moved the split from 37/36/27 to 36/35/29. The canvas gave 26/33/41.
+- **Note (26 Nov):** the 26% is seed 0 drawing few small markers (26.8% drawn), not a fault. Other seeds give 29% to 33%.
+- **State:** kept.
+
+### D21. Backgrounds, light, blur, noise and cover in the training generator (26 Nov)
+- **Chose:** every training image has a busy background and a random mix of degradations.
+- **Over:** clean markers on grey.
+- **Why:** a network learns what it is shown. Shown only clean markers on grey, it would learn "high-contrast square on flat grey" and fail on a desk. These conditions are also where an outline-based detector is weakest, so they are where the comparison is interesting.
+- **State:** `src/data/scene.py`. Each effect has its own setting so it can be switched off for an experiment.
+
+### D22. Drawn backgrounds by default, photos optional (26 Nov)
+- **Chose:** backgrounds made in code, with `--backgrounds <folder>` to mix in photos.
+- **Over:** requiring COCO.
+- **Why:** the repo runs anywhere with no download, which a reviewer will appreciate. Photos are probably better; whether they are is experiment C4 in the plan.
+- **State:** to be tested.
+
+### D23. Marker-like distractors in the background (26 Nov)
+- **Chose:** dark squares, hollow frames, checkerboards, random bit grids without a border, text.
+- **Why:** the network must learn what a marker is *not*. Without near-misses in training it will fire on every dark square.
+- **State:** to be tested (experiment C7).
+
+### D24. Correct alpha blending in the new generator (26 Nov)
+- **Chose:** `warped + (1 - alpha) * background`.
+- **Over:** `alpha * warped + (1 - alpha) * background`, as in `paste_warped`.
+- **Why:** the warped patch already fades at its rim. Multiplying by alpha again darkens the rim twice.
+- **Evidence:** on a white background the old code gives rim pixels of 191 to 249 where every pixel should be 255.
+- **Why it matters:** a dark outline around every pasted marker is a shortcut a network can learn, and it does not exist in real photos.
+- **State:** `paste` in `scene.py`. `paste_warped` is untouched so v1 and v2 stay reproducible.
+
+### D25. Cut-off and squashed markers are "ignore", not "background" (26 Nov)
+- **Chose:** markers with a corner outside the frame, or a side under 8 px, are masked out of the loss.
+- **Over:** treating them as background, or as normal markers.
+- **Why:** a marker that is 80% visible is not background, so punishing a detection there teaches something false. It also can't be labelled with 4 visible corners. Leaving it unscored is the honest choice.
+- **State:** `encode` in `src/data/targets.py`.
+
+### D26. Images are saved as PNG
+- **Chose:** PNG.
+- **Over:** JPEG.
+- **Why:** JPEG smears exactly the edges that corners are measured from. JPEG artefacts are added on purpose as a degradation, where they can be controlled.
+- **State:** kept.
+
+### D27. One `labels.json` per dataset, with the settings saved in it
+- **Chose:** a `meta` block holding seed, canvas, counts and, for new sets, every generator setting and the OpenCV version.
+- **Why:** a seed alone does not define a dataset. The same seed with different settings gives different images.
+- **State:** kept and extended.
+
+### D28. Test sets built for the question, not at random (26 Nov)
+- **Chose:** `test_clean` (is anything broken), `test_hard` (everything at once), `test_edge` (every marker against the frame), and sweeps that change one condition at a time.
+- **Over:** one large random test set.
+- **Why:** v2 had 12 markers in the hardest edge bin. No conclusion survives an error bar that wide. Placing markers where the question is gives about 300 per bin for the same effort.
+- **State:** `scripts/10_make_testsets.py`, `scripts/11_evaluate.py --sweep`.
+
+---
+
+## C. Evaluation
+
+### D29. One marker format for labels and every detector
+- **Chose:** `{"corners": (4, 2) float array, "id": int, "score": float}`. id -1 means not read.
+- **Why:** the scorer then needs no special cases, and a new detector only has to speak this format.
+- **State:** kept. `CNNDetector` and `OpenCVVariant` both return it.
+
+### D30. Loose matching: centre within half a side, one to one
+- **Chose:** a prediction matches a label if its centre is within half the *label's* side. Most confident first, each label claimed once.
+- **Over:** strict matching (corners within a pixel).
+- **Why:** with strict matching a detection 3 px off counts as a miss *and* a false alarm, and its error never reaches the accuracy statistics. Loose matching asks "same marker?" and leaves "how accurate?" to the corner error.
+- **Weak spot found 26 Nov:** a small square inside the marker also passes. See D34.
+- **State:** kept for final level.
+
+### D31. Corner error in pixels, not overlap
+- **Chose:** mean distance over the 4 corners; report median and 95th percentile.
+- **Over:** intersection over union.
+- **Why:** overlap saturates. A 200 px marker 4 px off scores 0.96, higher than a 40 px marker 1 px off (0.95).
+- **State:** kept.
+
+### D32. Report shift and shrink separately
+- **Chose:** mean signed offset (catches a shift) and perimeter ratio (catches a shrink or growth).
+- **Why:** the mean distance hides the cause. A shift points to a convention bug, a shrink to an edge-definition problem.
+- **Evidence:** this is how the half-pixel bug and OpenCV's inward bias were told apart.
+- **State:** kept.
+
+### D33. Counts are pooled over all images
+- **Chose:** add up hits, misses and false alarms over the dataset, then divide once.
+- **Over:** averaging per-image precision and recall.
+- **Why:** an image with 1 marker should not weigh as much as one with 20.
+- **State:** kept.
+
+### D34. Strict recall at candidate level (26 Nov)
+- **Chose:** next to loose recall, report recall where the corner error must also be under 15% of the side.
+- **Why:** 21 of OpenCV's "candidates" on missed markers turned out to be white cells inside the pattern (0.15x to 0.46x the marker's size). Loose matching accepted them and produced a false lead.
+- **Why 15%:** a quad that is the right marker but sloppy is a few percent off. A quad that is the quiet zone outline is 24% off, and an inner cell is 50% or more. 15% separates them.
+- **State:** `label_table` in `src/evaluation/report.py`. `metrics.py` is unchanged.
+
+### D35. When the suspect is a setting, change the setting (26 Nov)
+- **Chose:** test `minDistanceToBorder` by setting it to 0.
+- **Over:** padding the image.
+- **Why:** padding changes two things at once. One parameter changes one thing.
+- **Evidence:** 44 misses became 0 with nothing else changed.
+- **State:** a rule for future diagnosis.
+
+### D36. Every recall comes with its error bar and its n
+- **Chose:** standard error sqrt(p(1-p)/n) and the count, for every bin. Zero misses in n means "under 3/n", not "never".
+- **Why:** a bin of 15 markers can't support a conclusion, and the table should make that visible.
+- **State:** kept.
+
+### D37. Compare detectors per fine bin on the same data
+- **Chose:** recall by size, by distance to the frame, by tilt, by cover. Never headline recall across datasets.
+- **Why:** overall recall is a weighted average. v2's recall rose from 0.963 to 0.989 with the same detector, only because the larger canvas has fewer markers near the frame.
+- **State:** kept.
+
+### D38. Paired comparison (26 Nov)
+- **Chose:** on the same markers, count "only A found it" and "only B found it", and test whether that split could be chance.
+- **Over:** comparing two recalls with independent error bars.
+- **Why:** both detectors see the same markers, so most of the randomness cancels. Far fewer markers are needed to show a real difference. Your lesson note proposed this; it is now in `paired` in `report.py`.
+- **State:** printed by `11_evaluate.py`.
+
+### D39. The scorer has its own tests
+- **Chose:** hand-worked cases with known answers before trusting any score.
+- **Evidence:** 14 of 14 checks pass.
+- **State:** kept. The same idea is applied to the network's targets (D56).
+
+---
+
+## D. The OpenCV baseline
+
+### D40. The frozen baseline is OpenCV default with sub-pixel refinement
+- **Chose:** default parameters, `CORNER_REFINE_SUBPIX`, `DICT_4X4_50`, on `synthetic_v1`.
+- **Why:** it is what most people would run. Sub-pixel refinement is on because without it corners are whole numbers and the accuracy comparison would be unfair to OpenCV.
+- **Evidence:** median error 0.25 px with it, 0.67 px without.
+- **State:** kept. Recall 0.963, precision 1.000.
+
+### D41. Padding is a diagnosis, not a fix
+- **Chose (22 Nov):** not to adopt padding into the baseline.
+- **Why:** the mechanism was not understood, and a real frame cut-off can't be padded away.
+- **State:** kept. The mechanism is now known (D42).
+
+### D42. Report OpenCV twice: default, and with the frame rule off (26 Nov)
+- **Chose:** a second row with `minDistanceToBorder = 0`.
+- **Over:** only the default; or silently replacing the default.
+- **Why:** from OpenCV 4.12 the rule is applied to the largest square of a group and drops the real marker with it. This is a known cause with a one-line cure, not tuning. Showing both rows is fair to OpenCV and keeps the frozen row intact.
+- **Evidence:** v1: 44 misses to 0. v2: 13 to 1. No false positives. OpenCV 4.10 and 4.11 have 0 misses with the default.
+- **Consequence:** the CNN is compared against the *fixed* OpenCV. Beating a detector with a known bug proves little.
+- **State:** `src/detectors/opencv_variants.py`.
+
+### D43. Pin and record the OpenCV version
+- **Chose:** `opencv-python==5.1.0.95` in `requirements.txt`, and the version written into every new dataset's `meta`.
+- **Why:** the baseline changed between 4.11 and 4.12. A result without a version can't be reproduced.
+- **State:** kept.
+
+---
+
+## E. The detector
+
+### D44. Centre heatmap, corner steps, corner heatmap, sub-cell step (26 Nov)
+- **Chose:** one network with four outputs (option E in `docs/03-detector-design.md`).
+- **Over:** box detector plus corner network plus reader (DeepArUco++); off-the-shelf YOLO-pose; centre and steps only; corners and grouping only; segmentation; a transformer.
+- **Why:** one pass, no anchors, small enough for the Jetson. Corners are found where they are (precise) and grouped by the centre (robust). Each part can be switched off to measure what it adds.
+- **State:** implemented, lightly trained. To be trained properly.
+
+### D45. The network may start from any corner (26 Nov)
+- **Chose:** the loss tries all 4 starting corners and keeps the best.
+- **Over:** asking for the marker's own top-left first.
+- **Why:** the border looks the same from all four sides. To know the first corner the network would have to read the bits, which it can't on small or blurred markers. When it can't decide, the answer with the lowest average error is the middle of the marker, and all 4 corners collapse there.
+- **Consequence:** the reader fixes the order afterwards, which it already does.
+- **State:** `quad_loss` in `src/models/losses.py`. Experiment C3 tests it.
+
+### D46. Outputs at 1/4 of the image size
+- **Chose:** one output cell per 4x4 pixels.
+- **Over:** 1/8 (cheaper) or 1/2 (finer).
+- **Why:** a 20 px marker is 5 cells wide at 1/4, enough to keep its corners in separate cells. At 1/8 it would be 2.5. At 1/2 the two heads would cost four times as much.
+- **State:** `STRIDE = 4` in `src/data/targets.py`.
+
+### D47. Grey input, scaled so mid-grey is 0
+- **Chose:** one channel, (value - 127.5) / 64.
+- **Over:** colour; scaling to 0..1.
+- **Why:** the marker is black and white, so colour adds cost and nothing else. With mid-grey at 0, the zeros the first layer pads with at the frame mean mid-grey, a neutral surround. With 0 meaning black, the frame would look like a black border, which is exactly what a marker's edge looks like.
+- **State:** `to_input` in `targets.py`.
+
+### D48. A small plain network, trained from scratch
+- **Chose:** 3x3 convolutions, ReLU, batch norm, residual blocks; widths 16/24/48/96/160; 1.83 M parameters.
+- **Over:** a pretrained backbone; depthwise convolutions.
+- **Why:** the task is simple patterns and we have endless data, so pretraining on photos of dogs helps little. Plain layers are what TensorRT runs best and are easy to explain.
+- **State:** `src/models/markernet.py`. Experiment C6 tests a narrower one.
+
+### D49. Coarse maps are merged back into fine ones
+- **Chose:** a top-down path from 1/32 to 1/4.
+- **Why:** deciding "is this a marker" on a 200 px marker needs a wide view (coarse map). Placing its corner needs fine position (fine map). Adding them gives both.
+- **State:** kept.
+
+### D50. Focal loss for the heatmaps
+- **Chose:** the CornerNet form: only the exact cell is positive; neighbours are punished less.
+- **Over:** plain cross-entropy or squared error.
+- **Why:** a 512x512 image has 16,384 cells and about 3 centres. Plain losses are swamped by easy background. The output bias starts at -2.19 (about 10% "on") for the same reason.
+- **State:** `focal_loss` in `losses.py`.
+
+### D51. Corner-step loss is measured as a share of the marker side
+- **Chose:** absolute error divided by the side.
+- **Over:** absolute error in pixels.
+- **Why:** in pixels a 200 px marker's errors dominate and small markers are neglected. As a share of the side, every size counts the same.
+- **State:** kept.
+
+### D52. The cells around a centre learn the same corners
+- **Chose:** the centre cell and its 8 neighbours all predict the marker's corners.
+- **Over:** the centre cell only.
+- **Why:** the heatmap peak can land one cell off. Then the corners are read from a cell that was never trained, and they are garbage.
+- **State:** `encode` in `targets.py`.
+
+### D53. Peaks, not box suppression
+- **Chose:** a detection is a cell that beats its 8 neighbours and a threshold. Two quads whose centres are within half a side are merged.
+- **Over:** overlap-based suppression.
+- **Why:** markers don't overlap, so a peak per marker is enough. Fewer settings to tune.
+- **State:** `find_peaks`, `suppress` in `src/detectors/cnn.py`.
+
+### D54. Rough corners snap to the nearest corner peak
+- **Chose:** within the larger of 4 px and a quarter of the side; each peak used once; no peak means keep the rough corner.
+- **Why:** a quarter side is generous for a rough guess and still less than half the distance to the next corner of the same marker. Keeping the rough corner means a covered corner does not lose the marker.
+- **State:** `snap` in `cnn.py`. Experiment C2 tests it.
+
+### D55. Polish corners by fitting a line to each side (26 Nov)
+- **Chose:** `polish_edges`: find the dark-to-bright step along each side, fit a line, cross the lines.
+- **Over:** OpenCV's `cornerSubPix`; no polish; a second network.
+- **Why:** a corner window on a small marker is 3x3 px and only fixes errors under about 1 px. A side gives dozens of measurements and has no inward bias.
+- **Evidence:** see `docs/05-results.md`, corner polish table.
+- **Cost:** assumes straight sides, so lens distortion will reduce the gain on real photos.
+- **State:** default in `CNNDetector`. Also offered as a row on top of OpenCV, so the gain is credited to the polish and not to the network.
+
+### D56. A round-trip test for targets and decoder (26 Nov)
+- **Chose:** turn labels into targets, feed the targets to the decoder as if they were a perfect network's output, and demand the labels back.
+- **Why:** it is the oracle test idea from the reader, applied to the network's plumbing. If this fails, no amount of training helps, and the bug is found without training anything.
+- **Evidence:** recall 1.0000, error 0.0000 px.
+- **State:** `scripts/08_check_targets.py`. Run it after any change to `targets.py` or the decoder.
+
+### D57. The reader also checks the black border (26 Nov)
+- **Chose:** reject a quad if more than 4 of its 20 border cells read white.
+- **Over:** the 16 data bits only.
+- **Why:** about 5% of random bit patterns pass the 1-wrong-bit cut-off. OpenCV rarely feeds its reader junk; a network will. With the border check, junk passes about 1 time in 3,000.
+- **Why 4:** OpenCV's own rule allows 35% of border bits wrong. 4 of 20 is 20%, stricter, and still rejected no clean marker in the turn test.
+- **State:** `read_marker` in `cnn.py`. `decoder.py` is unchanged.
+
+### D58. Fix at most 1 wrong bit
+- **Chose (24 Nov):** `max_wrong = 1`.
+- **Why:** markers in this dictionary differ by at least 4 bits. With 1 wrong bit the right marker is always nearest. With 2 there can be a tie. A missed marker costs a little recall; a wrong id is a false positive that something may act on.
+- **State:** kept. `max_wrong = 0` against `1` is still an open one-line experiment.
+
+### D59. The reader flattens to 48x48 and reads the middle of each cell
+- **Chose (24 Nov):** 8 px per cell; average the middle half; threshold halfway between the darkest and brightest cell.
+- **Why:** cell edges are blurred, so the middle is the cleanest part. A threshold from the marker's own range adapts to its brightness.
+- **State:** kept.
+
+---
+
+## F. Training
+
+### D60. Fresh images every step
+- **Chose:** an endless stream from the generator.
+- **Over:** a fixed training set on disk.
+- **Why:** the network can't memorise what it never sees twice, and no disk space is needed.
+- **Cost:** the processor has to keep up with the graphics card. If it can't, raise `--workers`.
+- **State:** `src/data/stream.py`.
+
+### D61. Training settings
+- **Chose:** AdamW, learning rate 0.002 with 300 warm-up steps and cosine decay, batch 24, 512x512 crops, 30,000 steps, half precision on the graphics card, gradient clipping at 10.
+- **Why:** common, forgiving defaults for a small network. Crops of 512 hold a 200 px marker with room around it. The loss itself runs in full precision because half floats are too coarse for logarithms.
+- **State:** defaults in `scripts/09_train.py`. None of these has been tuned; they are a starting point.
+
+### D62. Validation is fixed, half clean and half hard
+- **Chose:** 80 scenes from seed 2001, scored with the real decoder and the real scorer.
+- **Over:** watching the loss.
+- **Why:** loss is not the goal; found markers are. Scoring with the project's own `evaluate` means training and final evaluation can't disagree about what "good" means.
+- **State:** kept. The best checkpoint is chosen by F1 at candidate level.
+
+### D63. Runs on cuda, then mps, then cpu
+- **Chose:** pick the best available device automatically.
+- **Why:** a constraint from day 1: the PC goes on 22 Dec and the Mac has to be able to run everything.
+- **State:** `pick_device`.
+
+---
+
+## G. Speed
+
+### D64. Argue speed by operation count against a known model
+- **Chose:** count operations, compare with YOLOv8n, and use published Jetson timings for YOLOv8n.
+- **Over:** claiming a frame rate.
+- **Why:** there is no Jetson to measure on, and the brief says no deployment is needed. An argument with stated assumptions is honest; a number would not be.
+- **Numbers:** 18.4 GFLOPs at 1280x720, about 2.1 times YOLOv8n at 640x640.
+- **State:** `scripts/12_benchmark.py`.
+
+---
+
+## H. Engineering and process
+
+### D65. Project lives in `C:\dev\BlackswanSpace`, outside OneDrive
+- **Why:** cloud sync breaks virtual environments, datasets and checkpoints.
+
+### D66. Git and GitHub from the first working script
+- **Why:** the deliverable is a repository, and a commit hash is how a result is tied to the code that made it.
+
+### D67. `/data/`, `/outputs/` and `/runs/` are not in git
+- **Why:** they are generated and can be rebuilt. The leading slash matters: plain `data/` would also hide `src/data/`.
+- **26 Nov:** `/runs/` added for training runs and weights.
+
+### D68. `opencv-python`, not the contrib build
+- **Why:** ArUco moved into the main package in 4.7. One fewer dependency.
+
+### D69. Shared code in `src/`, numbered scripts in `scripts/`
+- **Why:** a file whose name starts with a digit can't be imported, so anything used twice lives in `src/`. The numbers record the order things were built.
+
+### D70. New files only in the review session (26 Nov)
+- **Chose:** every change is a new file. Files you typed are untouched, except one line added to `.gitignore`.
+- **Why:** your typed files are your learning record and your frozen baseline. New behaviour sits beside them: `opencv_variants.py` beside `opencv_aruco.py`, `read_marker` around `decoder.py`, `report.py` beside `metrics.py`, `paste` beside `paste_warped`.
+
+### D71. Real files and ghost copies (26 Nov)
+- **Chose (by you):** runnable code in `src/` and `scripts/`, with identical copies in `.ghost/`.
+- **Why:** you can train today, and still type any file later to learn it.
+
+### D72. Training stops on day 24
+- **Why:** the PC is sold on 22 Dec. The last days are for measuring and writing, which need no graphics card.
+
+### D73. Figures are drawn by a script, from stored numbers (26 Nov)
+- **Chose:** `scripts/14_make_figures.py` draws every figure in `docs/figures/`. Measurements that are slow to repeat are kept in `docs/figures/data/`.
+- **Over:** screenshots, or figures made by hand.
+- **Why:** a figure you can't redraw can't be corrected. When the real training run is done, one command replaces the smoke-run figures with the real ones.
+- **Colours:** one colour per detector in every figure: blue for OpenCV default, orange for OpenCV with the frame rule off, green for the CNN. The set was checked for colour-blind readers.

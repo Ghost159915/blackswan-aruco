@@ -1,0 +1,74 @@
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+# running from scripts/ hides the project root, so add it for "src" imports
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.data.scene import CLEAN, TRAIN, load_backgrounds, make_scene
+
+CANVAS_W, CANVAS_H = 1280, 720
+# every marker fully in view, so a miss is the detector's fault and not the label's
+FAIR = {"cut": 0.0, "n_markers": (6, 6), "side": (20.0, 200.0)}
+
+# name -> (seed, settings); seeds 1000+ are reserved for test data
+SETS = {
+    # sharp, evenly lit markers on busy backgrounds: is anything broken?
+    "test_clean": (1001, dict(CLEAN, **FAIR)),
+    # everything the training generator can throw at it, all at once
+    "test_hard": (1002, dict(TRAIN, **FAIR)),
+    # sharp markers pushed right up to the frame, about 300 per edge_rel bin
+    "test_edge": (1003, dict(CLEAN, **FAIR, near_frame=1.0)),
+}
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--images", type=int, default=300)
+    parser.add_argument("--backgrounds", default=None, help="folder of photos never used for training")
+    parser.add_argument("--only", default=None, choices=list(SETS))
+    return parser.parse_args()
+
+
+def plain(value):
+    # json can't store numpy arrays or numpy numbers
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, (np.floating, np.integer)):
+        return value.item()
+    return value
+
+
+def main():
+    args = parse_args()
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+    backgrounds = load_backgrounds(args.backgrounds) if args.backgrounds else None
+    for name, (seed, cfg) in SETS.items():
+        if args.only and name != args.only:
+            continue
+        rng = np.random.default_rng(seed)
+        out_dir = Path("data") / name
+        (out_dir / "images").mkdir(parents=True, exist_ok=True)
+        labels = {}
+        for i in range(args.images):
+            image, markers, _ = make_scene(rng, dictionary, CANVAS_H, CANVAS_W, cfg, backgrounds)
+            file_name = f"{i:05d}.png"
+            # png is lossless, jpeg would smear the edges we measure
+            cv2.imwrite(str(out_dir / "images" / file_name), image)
+            labels[file_name] = [{key: plain(value) for key, value in m.items()} for m in markers]
+        n_markers = sum(len(m) for m in labels.values())
+        # the seed alone doesn't define the data, so the settings are saved next to it
+        meta = {"seed": seed, "n_images": args.images, "n_markers": n_markers, "canvas": [CANVAS_W, CANVAS_H],
+                "backgrounds": args.backgrounds or "procedural", "opencv": cv2.__version__,
+                "settings": {key: plain(value) for key, value in cfg.items()}}
+        with open(out_dir / "labels.json", "w") as f:
+            json.dump({"meta": meta, "images": labels}, f, indent=1)
+        print(f"{name}: {args.images} images, {n_markers} markers -> {out_dir}")
+
+
+if __name__ == "__main__":
+    main()

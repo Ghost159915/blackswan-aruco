@@ -1,0 +1,784 @@
+{
+ "blur sigma px/0": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.9566666666666667,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9833333333333333,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8466666666666667,
+   "precision": 0.9883268482490273
+  }
+ },
+ "blur sigma px/1": {
+  "n": 298,
+  "opencv": {
+   "recall": 0.959731543624161,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9932885906040269,
+   "precision": 0.9966329966329966
+  },
+  "cnn": {
+   "recall": 0.889261744966443,
+   "precision": 0.9962406015037594
+  }
+ },
+ "blur sigma px/2": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.8966666666666666,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.91,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.91,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.8733333333333333,
+   "precision": 0.9961977186311787
+  },
+  "cnn": {
+   "recall": 0.9,
+   "precision": 1.0
+  }
+ },
+ "blur sigma px/3": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.6923076923076923,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.6989966555183946,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.6989966555183946,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.6588628762541806,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8093645484949833,
+   "precision": 0.983739837398374
+  }
+ },
+ "blur sigma px/4": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.48494983277591974,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.4882943143812709,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.4882943143812709,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.45484949832775917,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.6053511705685619,
+   "precision": 0.9945054945054945
+  }
+ },
+ "motion blur px/0": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.9733333333333334,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.99,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8433333333333334,
+   "precision": 0.98828125
+  }
+ },
+ "motion blur px/5": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.9133333333333333,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.9666666666666667,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.9666666666666667,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.96,
+   "precision": 0.9965397923875432
+  },
+  "cnn": {
+   "recall": 0.8766666666666667,
+   "precision": 0.9924528301886792
+  }
+ },
+ "motion blur px/9": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.6688963210702341,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.6822742474916388,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.6822742474916388,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.7759197324414716,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8795986622073578,
+   "precision": 0.9962121212121212
+  }
+ },
+ "motion blur px/15": {
+  "n": 297,
+  "opencv": {
+   "recall": 0.13131313131313133,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.1447811447811448,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.1447811447811448,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.39057239057239057,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.6363636363636364,
+   "precision": 0.9895287958115183
+  }
+ },
+ "noise sigma/0": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.9566666666666667,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.99,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.89,
+   "precision": 0.996268656716418
+  }
+ },
+ "noise sigma/10": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.96,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.97,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8766666666666667,
+   "precision": 0.9924528301886792
+  }
+ },
+ "noise sigma/20": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.979933110367893,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.979933110367893,
+   "precision": 0.9965986394557823
+  },
+  "cnn": {
+   "recall": 0.9163879598662207,
+   "precision": 0.9963636363636363
+  }
+ },
+ "noise sigma/40": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.9698996655518395,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9899665551839465,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8561872909698997,
+   "precision": 1.0
+  }
+ },
+ "contrast (paper - ink)/255": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.9733333333333334,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9833333333333333,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8866666666666667,
+   "precision": 0.9962546816479401
+  }
+ },
+ "contrast (paper - ink)/120": {
+  "n": 298,
+  "opencv": {
+   "recall": 0.9798657718120806,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9765100671140939,
+   "precision": 0.9965753424657534
+  },
+  "cnn": {
+   "recall": 0.8959731543624161,
+   "precision": 0.996268656716418
+  }
+ },
+ "contrast (paper - ink)/60": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.9733333333333334,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.86,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8266666666666667,
+   "precision": 1.0
+  }
+ },
+ "contrast (paper - ink)/30": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.903010033444816,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.9163879598662207,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.9163879598662207,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.68561872909699,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.6321070234113713,
+   "precision": 0.984375
+  }
+ },
+ "occluder size / side/0": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.9632107023411371,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.9966555183946488,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.9966555183946488,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9832775919732442,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8795986622073578,
+   "precision": 1.0
+  }
+ },
+ "occluder size / side/0.1": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.4533333333333333,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.4633333333333333,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.4633333333333333,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.53,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.7966666666666666,
+   "precision": 1.0
+  }
+ },
+ "occluder size / side/0.2": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.09333333333333334,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.09666666666666666,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.09666666666666666,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.11333333333333333,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.5766666666666667,
+   "precision": 0.9774011299435028
+  }
+ },
+ "occluder size / side/0.3": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.010033444816053512,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.010033444816053512,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.010033444816053512,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.020066889632107024,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.38461538461538464,
+   "precision": 0.9829059829059829
+  }
+ },
+ "tilt deg/0-10": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.9533333333333334,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9833333333333333,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.9766666666666667,
+   "precision": 1.0
+  }
+ },
+ "tilt deg/30-40": {
+  "n": 298,
+  "opencv": {
+   "recall": 0.9463087248322147,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9731543624161074,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.9731543624161074,
+   "precision": 0.9965635738831615
+  }
+ },
+ "tilt deg/50-60": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.9531772575250836,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9933110367892977,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.7023411371237458,
+   "precision": 0.9859154929577465
+  }
+ },
+ "tilt deg/65-75": {
+  "n": 295,
+  "opencv": {
+   "recall": 0.9559322033898305,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.9864406779661017,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.9864406779661017,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9525423728813559,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.12542372881355932,
+   "precision": 0.7708333333333334
+  }
+ },
+ "shadow/0": {
+  "n": 298,
+  "opencv": {
+   "recall": 0.9630872483221476,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9865771812080537,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8590604026845637,
+   "precision": 0.9961089494163424
+  }
+ },
+ "shadow/1": {
+  "n": 299,
+  "opencv": {
+   "recall": 0.9665551839464883,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.9899665551839465,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.9899665551839465,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9364548494983278,
+   "precision": 0.99644128113879
+  },
+  "cnn": {
+   "recall": 0.8929765886287625,
+   "precision": 1.0
+  }
+ },
+ "glare/0": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.97,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.98,
+   "precision": 0.9966101694915255
+  },
+  "cnn": {
+   "recall": 0.9066666666666666,
+   "precision": 0.9963369963369964
+  }
+ },
+ "glare/1": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.9466666666666667,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9666666666666667,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.8766666666666667,
+   "precision": 1.0
+  }
+ },
+ "side px/12-16": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.8966666666666666,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.9066666666666666,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.9066666666666666,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.47333333333333333,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.86,
+   "precision": 1.0
+  }
+ },
+ "side px/16-24": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.95,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 0.98,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 0.98,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.8566666666666667,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.9533333333333334,
+   "precision": 1.0
+  }
+ },
+ "side px/24-40": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.9733333333333334,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9833333333333333,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.97,
+   "precision": 1.0
+  }
+ },
+ "side px/40-80": {
+  "n": 300,
+  "opencv": {
+   "recall": 0.96,
+   "precision": 0.9965397923875432
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 0.9966777408637874
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 0.9966777408637874
+  },
+  "opencv_apriltag": {
+   "recall": 0.9766666666666667,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.9333333333333333,
+   "precision": 1.0
+  }
+ },
+ "side px/80-160": {
+  "n": 201,
+  "opencv": {
+   "recall": 0.9601990049751243,
+   "precision": 1.0
+  },
+  "opencv_border0": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_border0+edges": {
+   "recall": 1.0,
+   "precision": 1.0
+  },
+  "opencv_apriltag": {
+   "recall": 0.9601990049751243,
+   "precision": 1.0
+  },
+  "cnn": {
+   "recall": 0.7761194029850746,
+   "precision": 0.9936305732484076
+  }
+ }
+}

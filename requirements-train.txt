@@ -1,0 +1,8 @@
+# extra packages for the network; requirements.txt stays as the opencv-only baseline
+# pc (rtx 5070 ti needs a cuda 12.8+ build, the default wheel is cpu-only):
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+# mac:
+#   pip install torch
+torch>=2.7
+# only for scripts/14_make_figures.py
+matplotlib

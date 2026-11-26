@@ -1,0 +1,51 @@
+{
+ "note": "Measured in the review session, 26 Nov 2026, numpy 2.5.5, opencv-python 5.1.0.95 unless stated. Each block names the script that reproduces it.",
+ "frame_rule": {
+  "source": "scripts/07_frame_effect.py on data/synthetic_v1 (1200 markers)",
+  "min_distance_to_border_px": [0, 1, 3, 10],
+  "missed": [0, 21, 44, 111],
+  "pad_px": [0, 2, 4, 8, 12, 20],
+  "missed_padded": [44, 24, 14, 2, 0, 0]
+ },
+ "opencv_versions": {
+  "source": "default detector with CORNER_REFINE_SUBPIX on data/synthetic_v1, one pip install per version",
+  "version": ["4.10", "4.11", "4.12", "4.13", "4.14", "5.0", "5.1"],
+  "missed_v1": [0, 0, 44, 44, 44, 44, 44],
+  "missed_v2": [1, 1, 13, 13, 13, 13, 13]
+ },
+ "inward_bias": {
+  "source": "40 random markers per size, rendered by the project's bilinear warp and by an 8x oversampled area-exact render",
+  "side_px": [24, 48, 96, 180],
+  "subpix_bilinear": [0.19, 0.11, 0.08, 0.08],
+  "subpix_area_exact": [0.19, 0.13, 0.09, 0.09],
+  "none_bilinear": [0.41, 0.37, 0.37, 0.35],
+  "none_area_exact": [0.42, 0.39, 0.37, 0.36]
+ },
+ "corner_polish": {
+  "source": "scripts/13_corner_polish.py, markers under 40 px",
+  "sigma_px": [0, 0.5, 1, 2],
+  "clean": {
+   "data": "data/synthetic_v2",
+   "error": {"none": [0.00, 0.61, 1.20, 2.48], "subpix": [0.32, 0.40, 0.84, 2.27], "edges": [0.04, 0.04, 0.04, 0.08]},
+   "read": {"none": [100, 100, 97, 60], "subpix": [100, 100, 97, 63], "edges": [100, 100, 100, 83]}
+  },
+  "hard": {
+   "data": "data/test_hard",
+   "error": {"none": [0.00, 0.62, 1.19, 2.44], "subpix": [0.33, 0.57, 1.04, 2.28], "edges": [0.16, 0.15, 0.16, 0.30]},
+   "read": {"none": [94, 94, 87, 57], "subpix": [94, 94, 89, 58], "edges": [93, 93, 93, 80]}
+  }
+ },
+ "size_split": {
+  "source": "v2 generator replayed for 6 seeds, share of markers under 40 px",
+  "seed": [0, 1, 2, 3, 4, 5],
+  "drawn": [26.8, 31.4, 33.1, 30.5, 29.2, 32.4],
+  "measured": [26.3, 31.2, 32.8, 30.3, 28.7, 31.9],
+  "expected": 30.1
+ },
+ "cost": {
+  "source": "scripts/12_benchmark.py",
+  "input": ["640x480", "1280x720", "1920x1088"],
+  "gflops": [6.1, 18.4, 41.6],
+  "yolov8n_640_gflops": 8.7
+ }
+}
