@@ -36,6 +36,11 @@ TRAIN = {
     "cast_kinds": ("edge", "blinds", "dapple"),
     "cast_strength": (0.4, 0.85),  # share of the light the shadow takes away
     "cast_softness": (0.3, 3.0),  # px, blur of the shadow's edge
+    "page": 0.0,  # chance the scene is a white page of markers set close together (pages.py); 0 = off
+    "page_kinds": ("row", "grid", "sheet", "single"),
+    "page_side": (10.0, 64.0),  # px, side of the page's smallest markers, log-uniform
+    "page_gap": (0.25, 1.0),  # gap between neighbours on a page, as a share of the side
+    "lens_blur": (0.0, 0.0),  # px of blur every picture gets, as from a real lens; (0, 0) = off
 }
 
 # same generator with every degradation switched off and markers fully in view
@@ -325,6 +330,9 @@ def motion_kernel(rng, length):
 
 def camera(rng, canvas, cfg):
     # what the lens and sensor do, applied after the scene is lit
+    if cfg.get("lens_blur", (0.0, 0.0))[1] > 0:
+        # checked first so no random numbers are drawn when it's off
+        canvas = cv2.GaussianBlur(canvas, (0, 0), rng.uniform(*cfg["lens_blur"]))
     if rng.uniform() < cfg["blur_chance"]:
         sigma = rng.uniform(*cfg["blur"])
         if sigma > 0.05:
@@ -346,6 +354,11 @@ def camera(rng, canvas, cfg):
 
 
 def make_scene(rng, dictionary, h, w, cfg=TRAIN, backgrounds=None):
+    # checked first so no random numbers are drawn when it's off, which keeps older datasets reproducible
+    if cfg.get("page", 0.0) > 0 and rng.uniform() < cfg["page"]:
+        # imported here because pages.py imports this file
+        from src.data.pages import make_page_scene
+        return make_page_scene(rng, dictionary, h, w, cfg, backgrounds)
     canvas = make_background(rng, backgrounds, h, w)
     labels, ignored, placed = [], [], []
     records = []  # every pasted marker, in the order it was placed

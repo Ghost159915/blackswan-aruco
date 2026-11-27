@@ -143,7 +143,65 @@ def q2(quick):
     return jobs
 
 
-PLANS = {"night1": night1, "q2": q2}
+# plan 3 (27 nov): what the first live test showed the training scenes lack. every run reads its scenes from the bank
+BANK_KINDS = ["base=40000", "page=12000", "small=12000"]
+# without these two, markers set close together can't be decoded even from a perfect network
+NEW_DECODING = ["--detector", "both_quads=true", "snap_floor=2"]
+SCREENS3 = {
+    "b_base": [],  # the v1 recipe read from the bank: what every other run here is compared with
+    "b_base_seed2": ["--seed", "2"],  # the noise floor for bank runs
+    "b_page": ["--mix", "base=0.75", "page=0.25"],
+    "b_small": ["--mix", "base=0.8", "small=0.2"],
+    "b_page_small": ["--mix", "base=0.6", "page=0.25", "small=0.15"],
+}
+
+
+def q3(quick):
+    # a quick test gets its own names, so it can't be mistaken for the real runs or resumed as one of them
+    tag = "quick_" if quick else ""
+    bank = "data/bank_quick" if quick else "data/bank"
+    new_sets = ["data/dev_page", "data/dev_small"]
+    dev = ["data/mini"] if quick else DEV + new_sets
+    names = ["--datasets", "mini"] if quick else ["--datasets", *(Path(d).name for d in dev)]
+    steps = 20 if quick else SCREEN_STEPS
+    kinds = ["base=60", "page=40", "small=40"] if quick else BANK_KINDS
+    jobs = [(f"{tag}bank", [PY, "scripts/23_make_bank.py", "--kinds", *kinds, "--out", bank,
+                            *(["--size", "256", "--workers", "2"] if quick else [])], None)]
+    if not quick:
+        jobs.append(("sets3", [PY, "scripts/10_make_testsets.py", "--only", "dev_page", "dev_small"], None))
+        # v1 on all five sets with the decoding as it was and as it is now: the change must not cost the old sets
+        jobs.append(("v1_dec_old", [PY, "scripts/11_evaluate.py", *dev, "--weights", "runs/v1/best.pt", "--cnn-only",
+                                    "--out", "outputs/eval/v1_dec_old"], None))
+        jobs.append(("v1_dec_new", [PY, "scripts/11_evaluate.py", *dev, "--weights", "runs/v1/best.pt", "--cnn-only",
+                                    *NEW_DECODING, "--out", "outputs/eval/v1_dec_new"], None))
+        # opencv's rows on the two new sets, once
+        jobs.append(("v1_new_sets", [PY, "scripts/11_evaluate.py", *new_sets, "--weights", "runs/v1/best.pt",
+                                     *NEW_DECODING, "--out", "outputs/eval/v1_new_sets"], None))
+        jobs.append(("v1_failures3", [PY, "scripts/15_failures.py", *new_sets, "--weights", "runs/v1/best.pt",
+                                      *NEW_DECODING, "--out", "outputs/failures/v1_new_sets"], None))
+    for screen, extra in SCREENS3.items():
+        name = tag + screen
+        jobs.append((name, [PY, *train_job(name, ["--bank", bank, *extra], steps, quick)], (f"runs/{name}", steps)))
+        jobs.append((f"{name}_eval", [PY, "scripts/11_evaluate.py", *dev, "--weights", f"runs/{name}/best.pt",
+                                      "--cnn-only", *NEW_DECODING, "--out", f"outputs/eval/{name}"], None))
+    for screen in ["b_base", "b_page", "b_small"]:
+        name = tag + screen
+        jobs.append((f"{name}_failures", [PY, "scripts/15_failures.py", *(dev if quick else new_sets), "--weights",
+                                          f"runs/{name}/best.pt", *NEW_DECODING], None))
+    for screen in ["b_page", "b_small"]:
+        name = tag + screen
+        # the same weights read from the network's own corners: under 12 px the edge polish may cost more than it gives
+        jobs.append((f"{name}_failures_raw", [PY, "scripts/15_failures.py", *(dev if quick else new_sets), "--weights",
+                                              f"runs/{name}/best.pt", *NEW_DECODING, "polish=false", "--out",
+                                              f"outputs/failures/{name}_raw"], None))
+    runs = [tag + screen for screen in SCREENS3] if quick else ["v1_dec_old", "v1_dec_new", *SCREENS3]
+    jobs.append((f"{tag}compare_screens3", [PY, "scripts/18_compare.py", *runs, "--baseline", f"{tag}b_base", "--noise",
+                                            f"{tag}b_base_seed2", "--out", f"outputs/queue/{tag}compare_screens3.md",
+                                            *names], None))
+    return jobs
+
+
+PLANS = {"night1": night1, "q2": q2, "q3": q3}
 
 
 def log_line(text):

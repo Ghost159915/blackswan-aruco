@@ -49,6 +49,7 @@ def encode(labels, ignored, height, width):
         "sub_mask": np.zeros((1, h, w), dtype=np.float32),
         "ignore": np.zeros((1, h, w), dtype=np.float32),  # no heatmap loss here
     }
+    nearest = np.full((h, w), np.inf)  # squared distance from each cell to the corner its sub step points at
     for record in ignored:
         # blank out the whole footprint, with room for the quiet zone
         quad = to_grid(record["corners"])
@@ -72,6 +73,10 @@ def encode(labels, ignored, height, width):
                 continue
             splat(target["corner"][0], kx, ky, max(0.6, 0.02 * side))
             for x, y in neighbourhood(kx, ky, h, w, 1):
-                target["sub"][:, y, x] = [px - x, py - y]
-                target["sub_mask"][0, y, x] = 1.0
+                # a cell between two close corners learns the step to the nearer one, whatever order they come in
+                distance = (px - x) ** 2 + (py - y) ** 2
+                if distance < nearest[y, x]:
+                    nearest[y, x] = distance
+                    target["sub"][:, y, x] = [px - x, py - y]
+                    target["sub_mask"][0, y, x] = 1.0
     return target

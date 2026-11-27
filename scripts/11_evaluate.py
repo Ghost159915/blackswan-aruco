@@ -17,6 +17,7 @@ from src.detectors import opencv_variants
 from src.detectors.opencv_aruco import OpenCVDetector
 from src.evaluation.metrics import evaluate
 from src.evaluation.report import label_table, paired, pr_curve, recall_by_bin, recall_with_se
+from src.settings import settings
 
 STRICT = 0.15  # candidate level: corner error must be under 15% of the side to count
 BINS = {
@@ -49,6 +50,8 @@ def parse_args():
     parser.add_argument("data", nargs="*", default=["data/synthetic_v2"])
     parser.add_argument("--weights", default=None, help="checkpoint from 09_train.py; leave out for opencv only")
     parser.add_argument("--score-thr", type=float, default=0.3)
+    parser.add_argument("--detector", nargs="*", default=[],
+                        help="decoding settings for the cnn row, e.g. both_quads=true snap_floor=2")
     parser.add_argument("--ablate", action="store_true", help="also score the cnn with parts switched off")
     parser.add_argument("--cnn-only", action="store_true", help="skip the opencv rows, e.g. when screening many runs")
     parser.add_argument("--pr", action="store_true", help="save the cnn's precision-recall curve")
@@ -86,7 +89,8 @@ def build_detectors(args):
         # imported here so the opencv rows still run on a machine without pytorch
         from src.detectors.cnn import CNNDetector
         thr = args.score_thr
-        detectors["cnn"] = (CNNDetector(args.weights, score_thr=thr), ["candidate", "final"])
+        detectors["cnn"] = (CNNDetector(args.weights, score_thr=thr, **settings(args.detector)),
+                            ["candidate", "final"])
         if args.ablate:
             # one part switched off per row, to see what each part adds
             detectors["cnn_subpix"] = (CNNDetector(args.weights, score_thr=thr, polish="subpix"), ["final"])

@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.data.targets import STRIDE
 from src.detectors.cnn import CNNDetector
 from src.evaluation.metrics import align_start_corner, corner_error, match, side_length
+from src.settings import settings
 
 # in the order a marker can fail: never seen, seen faintly, wrong shape, right shape but unread, read wrong
 KINDS = ["read", "not spotted", "weak peak", "wrong shape", "not read", "wrong id"]
@@ -23,6 +24,8 @@ BINS = {
     "tilt": [0, 30, 50, np.inf],
     "occluded": [0, 0.01, 0.15, np.inf],
 }
+# pages and small markers need a closer look than the three size bins give
+FINE_BINS = {"side": [0, 10, 13, 16, 24, 40], "gap": [0, 0.3, 0.5, 0.75, 1.5]}
 COLOUR = {"not spotted": (0, 0, 230), "weak peak": (0, 140, 255), "wrong shape": (255, 0, 200),
           "not read": (0, 210, 255), "wrong id": (0, 0, 230)}
 
@@ -32,6 +35,8 @@ def parse_args():
     parser.add_argument("data", nargs="+")
     parser.add_argument("--weights", required=True)
     parser.add_argument("--score-thr", type=float, default=0.3)
+    parser.add_argument("--detector", nargs="*", default=[],
+                        help="decoding settings, e.g. both_quads=true snap_floor=2")
     parser.add_argument("--crops", type=int, default=40, help="pictures saved per kind of failure")
     parser.add_argument("--out", default=None, help="default: outputs/failures/<run folder name>")
     return parser.parse_args()
@@ -114,7 +119,7 @@ def main():
     args = parse_args()
     run_name = Path(args.weights).parent.name
     out_dir = Path(args.out) if args.out else Path("outputs/failures") / run_name
-    detector = CNNDetector(args.weights, score_thr=args.score_thr)
+    detector = CNNDetector(args.weights, score_thr=args.score_thr, **settings(args.detector))
     report = {}
     for data in args.data:
         data_dir = Path(data)
@@ -129,7 +134,8 @@ def main():
             alarms.update(false_alarms)
             for label, (kind, pred) in zip(labels, kinds):
                 rows.append({"kind": kind, "side": side_length(label["corners"]), "tilt": label.get("tilt", 0.0),
-                             "occluded": label.get("occluded", 0.0), "shadow": label.get("shadow", "none")})
+                             "occluded": label.get("occluded", 0.0), "shadow": label.get("shadow", "none"),
+                             "gap": label.get("gap", 99.0)})
                 if kind != "read" and saved[kind] < args.crops:
                     folder = out_dir / data_dir.name / kind.replace(" ", "_")
                     folder.mkdir(parents=True, exist_ok=True)
@@ -147,6 +153,11 @@ def main():
         print(f"  false alarms: {dict(alarms) or 'none'}")
         for key, edges in BINS.items():
             bin_table(rows, key, edges)
+        if any(r["side"] < 24 for r in rows):
+            bin_table(rows, "side", FINE_BINS["side"])
+        if any(r["gap"] < 99 for r in rows):
+            # the gap to the nearest other marker on the same page, as a share of the side
+            bin_table(rows, "gap", FINE_BINS["gap"])
         if any(r["shadow"] != "none" for r in rows):
             print("\n  share of each kind, by shadow")
             for shadow in sorted({r["shadow"] for r in rows}):

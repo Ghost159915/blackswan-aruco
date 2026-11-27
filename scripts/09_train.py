@@ -17,6 +17,7 @@ from torch.utils.tensorboard import SummaryWriter
 # running from scripts/ hides the project root, so add it for "src" imports
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.data.bank import BankStream
 from src.data.scene import CLEAN, TRAIN, make_scene
 from src.data.stream import SceneStream
 from src.detectors.cnn import CNNDetector, half_precision, pick_device
@@ -47,6 +48,8 @@ def parse_args():
     # key=value pairs, e.g. --model se=true widths=16,32,64,128 (plain pairs survive powershell, json doesn't)
     parser.add_argument("--model", nargs="*", default=[], help="network settings, e.g. se=true fpn=false")
     parser.add_argument("--data", nargs="*", default=[], help="training-scene changes, e.g. cast_shadow=0.3")
+    parser.add_argument("--bank", default=None, help="folder from 23_make_bank.py: scenes are read from it, not drawn")
+    parser.add_argument("--mix", nargs="*", default=[], help="share of each bank kind, e.g. base=0.75 page=0.25")
     parser.add_argument("--quad-gain", type=float, default=5.0)
     parser.add_argument("--ema", type=float, default=0.0, help="keep a smoothed copy of the weights, e.g. 0.999; 0 = off")
     return parser.parse_args()
@@ -132,6 +135,9 @@ def main():
         # cast_kinds=edge has no comma but must still be a list
         if isinstance(TRAIN[key], (tuple, list)) and not isinstance(value, list):
             data_changes[key] = [value]
+    if args.bank and data_changes:
+        # the change would otherwise be ignored without a word
+        raise ValueError("--data changes how scenes are drawn, and a bank is already drawn: use --mix instead")
     checkpoint = None
     if args.resume and (out / "last.pt").exists():
         checkpoint = torch.load(out / "last.pt", map_location="cpu")
@@ -154,11 +160,16 @@ def main():
         print(f"resumed from step {start}, best f1 {best:.3f}")
 
     # a new seed after a resume, otherwise the same scenes would come round again
-    stream = SceneStream(args.size, seed=args.seed + start, cfg=dict(TRAIN, **data_changes),
-                         background_dir=args.backgrounds)
+    if args.bank:
+        stream = BankStream(args.bank, args.size, seed=args.seed + start, mix=settings(args.mix))
+        print(f"scenes read from {args.bank}: {stream.describe()}")
+    else:
+        stream = SceneStream(args.size, seed=args.seed + start, cfg=dict(TRAIN, **data_changes),
+                             background_dir=args.backgrounds)
     # everything needed to repeat this run, next to its weights
     config = {"command": " ".join(sys.argv), "commit": git_commit(), "args": vars(args), "network": model.args,
-              "scene_changes": data_changes, "torch": torch.__version__, "opencv": cv2.__version__}
+              "scene_changes": data_changes, "torch": torch.__version__, "opencv": cv2.__version__,
+              "bank": stream.meta if args.bank else None}
     with open(out / ("config_resumed.json" if start else "config.json"), "w") as f:
         json.dump(config, f, indent=1)
     loader = DataLoader(stream, batch_size=args.batch, num_workers=args.workers,

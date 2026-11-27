@@ -87,7 +87,7 @@ def regroup(centre, rough, points, strengths, max_candidates=8):
 
 
 def decode_heads(centre, corner, quad, sub, score_thr=0.3, corner_thr=0.2, top_k=100, use_snap=True,
-                 use_regroup=True):
+                 use_regroup=True, snap_floor=4.0, keep_plain=False):
     # centre, corner: (H, W) probabilities; quad: (8, H, W); sub: (2, H, W)
     cx, cy, scores = find_peaks(centre, score_thr, top_k)
     kx, ky, strengths = find_peaks(corner, corner_thr, 4 * top_k)
@@ -100,8 +100,9 @@ def decode_heads(centre, corner, quad, sub, score_thr=0.3, corner_thr=0.2, top_k
         side = side_of(corners)
         n_snapped = 0
         if use_snap:
-            corners, n_snapped = snap(corners, points, max(4.0, 0.25 * side))
-        regrouped = False
+            # snap_floor: on a small marker 4 px reaches across to the marker next door
+            corners, n_snapped = snap(corners, points, max(snap_floor, 0.25 * side))
+        regrouped, plain = False, corners
         if use_regroup and n_snapped < 4:
             # some corners found no peak nearby: try building the quad from the peaks instead
             better = regroup(to_image(np.array([x, y], dtype=np.float64)), corners, points, strengths)
@@ -109,6 +110,9 @@ def decode_heads(centre, corner, quad, sub, score_thr=0.3, corner_thr=0.2, top_k
                 corners, regrouped = better, True
         markers.append({"corners": corners, "id": -1, "score": float(score), "snapped": n_snapped,
                         "regrouped": regrouped})
+        if regrouped and keep_plain:
+            # the quad from before regrouping, for a second try at reading
+            markers[-1]["plain"] = plain
     return suppress(markers)
 
 
@@ -137,7 +141,8 @@ def read_marker(image, corners, reference, max_border_wrong=4, reader="adaptive"
 
 class CNNDetector:
     def __init__(self, weights=None, model=None, device=None, score_thr=0.3, corner_thr=0.2, polish="edges",
-                 read_ids=True, use_snap=True, use_regroup=True, reader="adaptive", half=False):
+                 read_ids=True, use_snap=True, use_regroup=True, reader="adaptive", half=False, snap_floor=4.0,
+                 both_quads=False):
         self.device = torch.device(device) if device else pick_device()
         if model is None:
             checkpoint = torch.load(weights, map_location="cpu")
@@ -150,6 +155,8 @@ class CNNDetector:
         self.score_thr, self.corner_thr = score_thr, corner_thr
         self.polish, self.read_ids, self.use_snap = polish, read_ids, use_snap
         self.use_regroup, self.reader = use_regroup, reader
+        # both off by default, so results from before 27 nov stay as they were
+        self.snap_floor, self.both_quads = snap_floor, both_quads
         dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
         self.reference = all_rotations(dictionary_bits(dictionary))
 
@@ -172,12 +179,20 @@ class CNNDetector:
     def detect(self, image):
         centre, corner, quad, sub = self.heads(image)
         markers = decode_heads(centre, corner, quad, sub, self.score_thr, self.corner_thr, use_snap=self.use_snap,
-                               use_regroup=self.use_regroup)
+                               use_regroup=self.use_regroup, snap_floor=self.snap_floor, keep_plain=self.both_quads)
         for marker in markers:
             if self.polish:
                 marker["corners"] = POLISH[self.polish](image, marker["corners"])
             if self.read_ids:
                 result = read_marker(image, marker["corners"], self.reference, reader=self.reader)
+                plain = marker.pop("plain", None)
+                if result is None and plain is not None:
+                    # regrouping can borrow a corner from the marker next door, so the quad from before it gets a go
+                    if self.polish:
+                        plain = POLISH[self.polish](image, plain)
+                    result = read_marker(image, plain, self.reference, reader=self.reader)
+                    if result is not None:
+                        marker["corners"] = plain
                 if result is not None:
                     marker["id"], turns, _ = result
                     # the reader says how many quarter turns off we are, so put the real top-left first
