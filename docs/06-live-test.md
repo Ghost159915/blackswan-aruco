@@ -26,6 +26,16 @@ mkdir -p runs/v0                                                 # then put best
 
 The last check should print `True`: `mps` is the Mac's graphics chip, and the script picks it by itself.
 
+**If `pip install -r requirements.txt` says it can't find `numpy==2.5.5`:** the Mac's own `python3` is version 3.9, and that numpy needs Python 3.12 or newer. For this live test an older numpy is fine. Run these instead and carry on:
+
+```
+python -m pip install --upgrade pip
+pip install numpy==2.0.2 opencv-python==5.1.0.95
+pip install torch
+```
+
+Checked on Python 3.9 with numpy 2.0.2, the same OpenCV and torch 2.8: both scripts give the same output as on the PC. For anything that goes into the results tables, make the env with Python 3.12 so the pinned versions install as they are.
+
 ## 3. Check it without the camera
 
 ```
@@ -105,5 +115,6 @@ For each step: read by OpenCV, read by the CNN, anything odd. Then the two lines
 | The window is black | The camera permission (section 5), then restart the terminal |
 | An error that mentions `mps` | `--device cpu`. Slower, still fine for this test |
 | `No such file` for `best.pt` | The weights aren't in `runs/v0/`. See section 1 |
+| `No matching distribution found for numpy==2.5.5` | The env uses Python 3.9. See the note at the end of section 2 |
 | Keys do nothing | Click the window first |
 | Nothing is found although the marker is large and clear | It is too large. Hold it further away, or press `p` (section 6) |
