@@ -114,6 +114,8 @@ class RepUnit(nn.Module):
 
     @torch.no_grad()
     def merge(self):
+        if self.merged is not None:
+            return
         channels = self.k3[0].out_channels
         k3, b3 = self.fold(self.k3[0].weight, self.k3[1])
         k1, b1 = self.fold(F.pad(self.k1[0].weight, [1, 1, 1, 1]), self.k1[1])  # 1x1 sits in the middle of a 3x3
@@ -123,6 +125,7 @@ class RepUnit(nn.Module):
         self.merged = nn.Conv2d(channels, channels, 3, 1, 1, bias=True).to(eye.device)
         self.merged.weight.copy_(k3 + k1 + ks)
         self.merged.bias.copy_(b3 + b1 + bs)
+        del self.k3, self.k1, self.skip  # not used any more; keeps the parameter count honest
 
 
 class RepBlock(nn.Module):

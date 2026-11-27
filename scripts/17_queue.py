@@ -31,6 +31,7 @@ SCREENS = {
 
 def parse_args():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--plan", default="night1", choices=list(PLANS), help="which list of jobs to run")
     parser.add_argument("--wait-for", default="runs/v0", help="start once this run has finished; '' to start now")
     parser.add_argument("--quick", action="store_true", help="tiny version of everything, to test the queue itself")
     return parser.parse_args()
@@ -57,7 +58,7 @@ def train_job(name, extra, steps, quick):
     return args
 
 
-def build_jobs(quick):
+def night1(quick):
     dev = ["data/mini"] if quick else DEV
     steps_full, steps_screen = (20, 20) if quick else (30000, SCREEN_STEPS)
     jobs = [
@@ -102,6 +103,49 @@ def build_jobs(quick):
     return jobs
 
 
+# plan 2 (27 nov): settle the night1 results. second seeds for the small gains, unseen shadow kinds, v1
+SCREENS2 = {
+    "s_c10_edge": ["--data", "cast_shadow=0.3", "cast_kinds=edge"],  # blinds and dapple stay unseen
+    "s_base_seed3": ["--seed", "3"],
+    "s_c29_inverted_seed2": ["--model", "block=inverted", "--seed", "2"],
+    "s_c30_convnext_seed2": ["--model", "block=convnext", "act=gelu", "--seed", "2"],
+    "s_c24_silu_seed2": ["--model", "act=silu", "--seed", "2"],
+}
+
+
+def q2(quick):
+    dev = ["data/mini"] if quick else DEV
+    hard_shadow = ["data/mini"] if quick else ["data/dev_hard", "data/dev_shadow"]
+    steps_full, steps_screen = (20, 20) if quick else (30000, SCREEN_STEPS)
+    mini = ["--datasets", "mini"] if quick else []
+    jobs = []
+    # why did these runs do what they did? minutes each
+    for run in ["s_c10_shadow", "s_c8_ranges", "v0_long", "s_base"]:
+        jobs.append((f"{run}_failures", [PY, "scripts/15_failures.py", *hard_shadow, "--weights", f"runs/{run}/best.pt"], None))
+    for name, extra in SCREENS2.items():
+        jobs.append((name, [PY, *train_job(name, extra, steps_screen, quick)], (f"runs/{name}", steps_screen)))
+        jobs.append((f"{name}_eval", [PY, "scripts/11_evaluate.py", *dev, "--weights", f"runs/{name}/best.pt",
+                                      "--cnn-only", "--out", f"outputs/eval/{name}"], None))
+    jobs.append(("s_c10_edge_failures", [PY, "scripts/15_failures.py", *hard_shadow, "--weights", "runs/s_c10_edge/best.pt"],
+                 None))
+    runs = ["s_base", "s_base_seed2", "s_base_seed3", "s_c10_shadow", "s_c10_edge", "s_c8_ranges",
+            "s_c24_silu", "s_c24_silu_seed2", "s_c29_inverted", "s_c29_inverted_seed2", "s_c30_convnext", "s_c30_convnext_seed2"]
+    jobs.append(("compare_screens2", [PY, "scripts/18_compare.py", *runs, "--baseline", "s_base", "--noise", "s_base_seed2",
+                                      "--out", "outputs/queue/compare_screens2.md", *mini], None))
+    # the likely new baseline: v0 plus shadows in training, full length
+    jobs.append(("v1", [PY, *train_job("v1", ["--data", "cast_shadow=0.3"], steps_full, quick)], ("runs/v1", steps_full)))
+    jobs.append(("v1_eval", [PY, "scripts/11_evaluate.py", *dev, "data/dev_edge" if not quick else "data/mini",
+                             "--weights", "runs/v1/best.pt", "--ablate", "--out", "outputs/eval/v1"], None))
+    jobs.append(("v1_failures", [PY, "scripts/15_failures.py", *dev, "--weights", "runs/v1/best.pt"], None))
+    jobs.append(("v1_pose", [PY, "scripts/16_pose.py", "--weights", "runs/v1/best.pt", "--out", "outputs/eval/v1"], None))
+    jobs.append(("compare_v1", [PY, "scripts/18_compare.py", "v0", "v0_seed2", "v0_long", "v1", "--baseline", "v0",
+                                "--noise", "v0_seed2", "--out", "outputs/queue/compare_v1.md", *mini], None))
+    return jobs
+
+
+PLANS = {"night1": night1, "q2": q2}
+
+
 def log_line(text):
     stamp = datetime.now().strftime("%H:%M:%S")
     print(f"[{stamp}] {text}", flush=True)
@@ -112,6 +156,7 @@ def log_line(text):
 def main():
     args = parse_args()
     QUEUE_DIR.mkdir(parents=True, exist_ok=True)
+    log_line(f"plan {args.plan}")
     if args.wait_for and not args.quick:
         log_line(f"waiting for {args.wait_for} to finish")
         while not finished(args.wait_for, 30000):
@@ -119,7 +164,7 @@ def main():
         time.sleep(90)  # let it write its last checkpoint and close
     # git must never stop and ask for a password while nobody is there
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", PYTHONUNBUFFERED="1")
-    for name, command, train_target in build_jobs(args.quick):
+    for name, command, train_target in PLANS[args.plan](args.quick):
         done_marker = QUEUE_DIR / f"{name}.done"
         if done_marker.exists() or (train_target and finished(*train_target)):
             log_line(f"skip {name} (already done)")

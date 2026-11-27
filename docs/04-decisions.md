@@ -462,6 +462,31 @@ When a decision changes, add a new entry and mark the old one "replaced by Dxx".
 ### D72. Training stops on day 24
 - **Why:** the PC is sold on 22 Dec. The last days are for measuring and writing, which need no graphics card.
 
+### D88. No network part adopted yet; GPU timings are not evidence of speed (27 Nov)
+- **Chose:** keep the basic block, ReLU and batch norm for now. Inverted bottleneck and ConvNeXt stay as candidates for cost: 13.8 and 13.9 GFLOPs against 18.4, 1.03 M parameters against 1.83 M, with no measured accuracy loss.
+- **Over:** adopting the parts with the biggest single-seed gains (ConvNeXt +0.017, inverted +0.015, SiLU +0.012 on `dev_shadow`).
+- **Why:** all of those are about the size of the seed noise (+0.011, D85). On the PC's GPU every variant takes 4 to 6 ms at every input size, so the times measure launch overhead, not the network. Fewer GFLOPs in depthwise convs don't guarantee a faster network either.
+- **Next:** second seeds in q2. A cheaper part is only adopted after a CPU or Jetson timing.
+
+### D87. Thrown shadows in training: the next baseline, and a slip corrected (27 Nov)
+- **Chose:** `v1` = v0 + `cast_shadow=0.3`, trained at full length in q2 as the likely new baseline.
+- **Why:** the only large gain so far: +0.064 on `dev_shadow` (116 markers gained, 1 lost) at 8k steps, with no loss elsewhere.
+- **Slip:** that run used all three shadow kinds, so blinds and dapple weren't unseen, as D74 intended. The +0.064 measures shadows it has seen. `s_c10_edge` (edge only) answers the unseen question. For the report both matter: generalisation to unseen kinds is the scientific question; training on all kinds is the practical recipe.
+- **State:** running.
+
+### D86. Keep 30,000 steps (27 Nov)
+- **Chose:** 30,000 steps stays the full training length.
+- **Over:** 60,000.
+- **Evidence:** `v0_long` sharpened the network's own corners as predicted (validation 0.207 → 0.179 px, p95 0.89 → 0.66) but not the detector: the edge polish redoes the corners (`dev_hard` 0.11 → 0.10 px), `dev_hard` recall is unchanged and `dev_shadow` fell 0.014 (16 gained, 42 lost), more than the 0.006 between the two 30k seeds. Twice the GPU time for no gain.
+- **Note:** this holds for the current data. If the data changes a lot (shadows, real photos), longer training gets one more check in phase E.
+
+### D85. The seed sets the bar, not the per-marker sign test (27 Nov)
+- **Chose:** a change counts only if it beats the spread between seeds of the baseline, preferably with two seeds of its own. The sign test stays as a description of how two runs differ.
+- **Over:** trusting the paired sign test alone (D82).
+- **Why:** `s_base` and `s_base_seed2`, the same setup with a different seed, differed by +0.011 on `dev_shadow` with p = 0.018. The test asks whether two sets of weights read different markers, and any two runs do. It treats the markers as the only randomness, but the training run is random too.
+- **Evidence:** seed gaps: `dev_shadow` 0.011 at 8k and 0.006 at 30k; `dev_hard` 0.001 to 0.002; `dev_clean` 0.
+- **State:** q2 adds a third `s_base` seed and second seeds for SiLU, inverted and ConvNeXt.
+
 ### D84. A learned reader as a second stage, compared reader against reader (26 Nov)
 - **Chose:** a tiny CNN that reads the 16 bits from the flattened 32x32 marker, followed by the existing dictionary matcher. Two comparisons: readers alone on identical corners (true, nudged, detected), and whole pipelines on `dev`.
 - **Over:** a bits head on the main network (1/4 resolution is too coarse for small markers, and it would mean retraining the detector); a 50-way id classifier (always names an id, so it loses the Hamming check that turns doubtful reads into rejections).

@@ -1,6 +1,6 @@
 # The plan from here to hand-in
 
-Written 26 Nov 2026 (day 7 of 30), updated the same evening after the first GPU run (`v0`). The PC is sold on 22 Dec, so all training must be finished by day 24 (13 Dec).
+Written 26 Nov 2026 (day 7 of 30), updated the same evening after the first GPU run (`v0`), and on 27 Nov with the first overnight queue's results. The PC is sold on 22 Dec, so all training must be finished by day 24 (13 Dec).
 
 ## 1. Where the project stands
 
@@ -14,7 +14,9 @@ Written 26 Nov 2026 (day 7 of 30), updated the same evening after the first GPU 
 | Detector wrapper in your marker format | **New**, `src/detectors/cnn.py` |
 | Evaluation of all detectors | **New**, `scripts/11_evaluate.py` |
 | A trained network | **Done: `v0`**, 30,000 steps on the RTX 5070 Ti (26 Nov, 2 h 04 min). Validation: recall 1.000, precision 1.000, corner error 0.21 px (p95 0.89 px), ids read 0.961. Its `dev` evaluation runs in the overnight queue (C.4) |
-| Overnight queue | **Running** from 26 Nov 16:36: `v0` evaluation, the noise-floor run, 12 screening runs, the long run. About 14 hours (C.4) |
+| First overnight queue (`night1`) | **Done** 27 Nov 05:49, no failures. Results in `05-results.md`, section 13 |
+| Second queue (`q2`) | **Running** from 27 Nov about 10:15, until about 15:30: second seeds, unseen shadow kinds, `v1` (C.4b) |
+| CNN against OpenCV on `dev` | CNN 1.000 / 0.999 / 0.939 / 0.872 on clean / edge / hard / shadow; OpenCV with the frame rule off 0.999 / 0.999 / 0.744 / 0.556 |
 | Real photos | Not started |
 | Report | Not started |
 
@@ -79,6 +81,8 @@ What the validation curve says (80 scenes, 228 markers, `05-results.md` section 
 - Ids read stopped improving at about 0.96 from step 15,000. 9 of 228 markers are found but not read. That's decoding, not finding, so it's the main target now.
 - The validation check is too easy to rank runs: v0 scores a perfect 1.000 on it. Runs are ranked on the `dev` sets instead.
 
+**Phase B passed (27 Nov).** On `dev_clean`, strict candidate recall is 1.000 (needed: over 0.97) and recall at tilt over 50° is 1.000 (needed: over 0.8). Every row beats the smoke run. Details: `05-results.md`, section 13.
+
 ### Phase C. Dissect and improve (days 8-19, 27 Nov - 8 Dec)
 
 The detector is a chain of parts: data, backbone, neck, four heads, loss, peaks, snapping, polish, reader. Phase C takes it apart one part at a time: **remove** a part to see what it adds, **replace** it with a better version, or **add** something that's missing. Every change is one measured experiment. This phase now overlaps phase D: real images can be collected while the GPU trains.
@@ -124,6 +128,18 @@ The detector is a chain of parts: data, backbone, neck, four heads, loss, peaks,
 
 Both can be fixed in decoding, with no retraining, so they go first.
 
+#### C.2c What v0 shows (trained weights, `dev` sets, 27 Nov)
+
+| Set | Read | Not spotted or weak | Wrong shape | Not read | Wrong id |
+|---|---|---|---|---|---|
+| `dev_clean` | 1.000 | 0 | 0 | 0 | 0 |
+| `dev_hard` | 0.939 | 0 | 0.001 | 0.060 | 0 |
+| `dev_shadow` | 0.872 | 0.066 | 0.008 | 0.054 | 0.001 |
+
+- The smoke run's "wrong shape" problem is gone: 2 quads in 1,797 on `dev_hard`. Regroup (C12) now adds at most 0.003.
+- `dev_hard`: every marker is found; the loss is reading, mostly covered markers (30% unread when over 15% is covered, 1.9% when nothing is).
+- `dev_shadow`: half the loss is finding. Blinds are the worst: 12.4% not spotted.
+- The edge polish costs about 11 reads on `dev_hard` (0.939 against 0.945 without it) while halving the corner error. New experiment C35.
 #### C.2b Results of C11 and C12 (smoke-run weights, `dev` sets, 26 Nov)
 
 | `dev` set, share read | Old decoding | + adaptive reader (C11) | + regroup (C12) | Both | OpenCV, frame rule off |
@@ -140,11 +156,12 @@ Decoding and reading (no retraining, minutes each):
 
 | # | Change | Question | Prediction |
 |---|---|---|---|
-| C1 | Polish: edges, subpix, none | What does each polish add? | Smoke run: 0.36 px raw, 0.24 px subpix, 0.04 px edges |
-| C2 | Snapping off | Is the corner heatmap worth it? | Smoke run: 4.5 px without, 0.36 px with |
+| C1 | Polish: edges, subpix, none | What does each polish add? | Smoke run: 0.36 px raw, 0.24 px subpix, 0.04 px edges. **v0, `dev_hard`:** 0.23 px raw, 0.40 subpix, 0.11 edges. Edges kept for pose (0.09° against 0.35-0.43°), but it reads 0.006 fewer markers than raw |
+| C2 | Snapping off | Is the corner heatmap worth it? | Smoke run: 4.5 px without, 0.36 px with. **v0:** 1.08 px without, 0.23 px with (raw, `dev_hard`). Kept |
 | C11 | Reader with a cut-off that adapts across the marker | Is "not read" under shadow the reader's fault? | "Not read" on `test_shadow` falls from about 39% to under 10%. **Done, kept:** with true corners the old reader read 51% of shadowed markers; the adaptive one reads 92% |
 | C12 | Quad from the corner peaks around each centre, arrows only as a fallback | Does it remove the 45° midpoint quads? | "Wrong shape" falls by more than half. **Done, kept:** "wrong shape" fell to 0.000 clean and 0.003 hard |
-| C23 | OpenCV's squares (accepted and rejected) read by our adaptive reader | How much of the shadow gain is the reader rather than the network? | OpenCV gains under shadow too, but less, because it loses many markers before reading |
+| C23 | OpenCV's squares (accepted and rejected) read by our adaptive reader | How much of the shadow gain is the reader rather than the network? | OpenCV gains under shadow too, but less, because it loses many markers before reading. **Raised in priority:** OpenCV's rejected squares contain 90% of `dev_hard` and 95% of `dev_shadow` markers, so OpenCV mostly finds the square and fails to read it |
+| C35 | Read with the polished corners; if that fails, with the raw ones | Can the polish's small reading loss be had back for free? | Gets back most of the 0.006 on `dev_hard`; no more wrong ids |
 | C13 | Thresholds chosen from the PR curve on `dev` | Is 0.3 the right score threshold? | A point or two of recall, at the same precision |
 | C14 | Reader cut-off of 0 wrong bits instead of 1 | Wrong ids against lost reads | Fewer false alarms, slightly lower recall |
 
@@ -154,9 +171,9 @@ Data (retraining):
 |---|---|---|---|
 | C4 | Photo backgrounds (`--backgrounds`) | Do drawn backgrounds transfer? | Little change on drawn test sets, fewer false alarms on real photos |
 | C7 | No decoys in backgrounds | Do the fake squares earn their place? | More false alarms before reading, the same after |
-| C8 | Contrast down to 30, tilt up to 75° | Must the network see a condition to handle it? | Large gains at contrast 30 and tilt 65 to 75° (smoke run: 0.63 and 0.13) |
-| C9 | Bigger training images (`--size 640`) | Is the large-marker weakness a lack of room? | Markers over 80 px catch up with the smaller ones |
-| C10 | Thrown shadows in training (`--data cast_shadow=0.3`) | Does seeing shadows fix them, including the unseen kinds? | Large gain on hard edges, smaller on blinds and blotches |
+| C8 | Contrast down to 30, tilt up to 75° | Must the network see a condition to handle it? | Large gains at contrast 30 and tilt 65 to 75° (smoke run: 0.63 and 0.13). **Screened (ink 0-110, paper 140-255, tilt 75°): −0.053 on `dev_shadow`, no change elsewhere.** v0 already reaches 0.886 at contrast 30 and 0.980 at 65-75°. **Breakdown:** the whole loss is finding markers under blinds (not spotted 10.1% → 14.8%). Dropped for now; shadow training removes that failure anyway |
+| C9 | Bigger training images (`--size 640`) | Is the large-marker weakness a lack of room? | Markers over 80 px catch up with the smaller ones. **Screened: no effect** (+0.001 hard, −0.002 shadow). v0 has no large-marker weakness left. Dropped |
+| C10 | Thrown shadows in training (`--data cast_shadow=0.3`) | Does seeing shadows fix them, including the unseen kinds? | Large gain on hard edges, smaller on blinds and blotches. **Screened with all three kinds: +0.064 on `dev_shadow` (116 gained, 1 lost).** That run saw blinds and dapple, so the unseen question is open: `s_c10_edge` in q2. Full-length `v1` in q2. **Failure breakdown:** shadow training removes every finding failure under shadow (0.079 → 0.001); what's left is reading, 12.6% under blinds |
 
 Network (retraining):
 
@@ -175,7 +192,7 @@ Training:
 
 | # | Change | Question | Prediction |
 |---|---|---|---|
-| C20 | Longer (60,000 steps) | Is it under-trained? | Small gain; the curves will say. **Queued as `v0_long`:** trained from scratch so the learning rate decays over 60,000 steps (D83). Prediction: corner error 0.21 → about 0.18 px on validation, ids read unchanged |
+| C20 | Longer (60,000 steps) | Is it under-trained? | Small gain; the curves will say. Trained from scratch so the learning rate decays over 60,000 steps (D83). Prediction: corner error 0.21 → about 0.18 px on validation, ids read unchanged. **Result: 0.179 px on validation, as predicted, but no gain on `dev_hard` and −0.014 on `dev_shadow`. 30,000 steps stays (D86)** |
 | C21 | EMA weights | Does a smoothed average of the weights help? | Small, steady gain |
 | C22 | Quad loss weight (`--quad-gain 2` and `10`) | Is the loss balance right? | Small effect either way |
 
@@ -183,16 +200,16 @@ Parts (retraining; screen at 8,000 steps on `dev`, and time every one with `12_b
 
 | # | Change (`--model ...`) | Question | Prediction |
 |---|---|---|---|
-| C24 | `act=silu` | Does a smooth activation help a small CNN on a simple pattern task? | Within the noise floor, or a small gain; slower than ReLU |
-| C25 | `act=hardswish` | Most of silu's gain at near-ReLU cost? | Same accuracy as C24, close to ReLU speed |
+| C24 | `act=silu` | Does a smooth activation help a small CNN on a simple pattern task? | Within the noise floor, or a small gain; slower than ReLU. **Screened: +0.012 on shadow, at the noise. Second seed in q2** |
+| C25 | `act=hardswish` | Most of silu's gain at near-ReLU cost? | Same accuracy as C24, close to ReLU speed. **Screened: +0.011, at the noise** |
 | C26 | `act=gelu` | GELU without LayerNorm | No better than silu |
 | C27 | `act=relu6` | Costs nothing now; matters for 8-bit edge deployment later | Same accuracy as ReLU |
-| C28 | `block=repvgg` | Three branches while training, one 3x3 conv when deployed | A small gain at the same deployed speed: the best fit for a Jetson |
-| C29 | `block=inverted` | MobileNetV2-style: the conv version of a transformer FFN | About 25% fewer operations; small accuracy loss; may be slower per operation on a GPU |
-| C30 | `block=convnext act=gelu` | A 7x7 per-channel filter sees more of the image | Helps large markers; cost similar to C29 |
-| C31 | `attention=coord` | Attention that keeps track of rows and columns | A small gain in corner placement |
+| C28 | `block=repvgg` | Three branches while training, one 3x3 conv when deployed | A small gain at the same deployed speed: the best fit for a Jetson. **Screened: +0.004, within noise** |
+| C29 | `block=inverted` | MobileNetV2-style: the conv version of a transformer FFN | About 25% fewer operations; small accuracy loss; may be slower per operation on a GPU. **Screened: +0.015, at the noise, with 13.8 GFLOPs (−25%) and 1.03 M parameters. No accuracy loss. Second seed in q2** |
+| C30 | `block=convnext act=gelu` | A 7x7 per-channel filter sees more of the image | Helps large markers; cost similar to C29. **Screened: +0.017, at the noise, 13.9 GFLOPs. Second seed in q2** |
+| C31 | `attention=coord` | Attention that keeps track of rows and columns | A small gain in corner placement. **Screened: +0.008, within noise; corner error unchanged** |
 | C32 | `norm=group` | Normalisation that ignores the batch | No gain at batch 24 |
-| C33 | `--ema 0.999` | A smoothed copy of the weights | A small, steady gain; replaces C21 |
+| C33 | `--ema 0.999` | A smoothed copy of the weights | A small, steady gain; replaces C21. **Screened: +0.004 hard, +0.005 shadow, within noise** |
 
 Not built, on purpose: **PAN and BiFPN necks.** They feed heads at several output sizes; ours has one (1/4), so a bottom-up path would end at a size no head reads. Still to build if the breakdown calls for them: **corner voting** (C18), a **bits head** (C19), and **distribution regression** for the corner steps (YOLOv8's DFL), which targets sub-pixel precision.
 
@@ -230,6 +247,24 @@ Reading the results:
 
 Not in the queue, still to do: C13, C14 and C23 (decoding only, minutes each), C3, C5, C6, C15 to C17, C22, C26, C27 and C32.
 
+**Results (27 Nov, details in `05-results.md` section 13).** No failures. The CNN beats OpenCV on hard and shadow (354 and 583 more markers read) and ties on clean. Data changes are the only effects beyond the noise: shadows in training +0.064, wider ranges −0.053. Longer training: none. Parts: all within the noise. And the noise is bigger than the per-marker sign test suggests: a different seed alone moved `dev_shadow` by 0.011 with p = 0.018 (D85).
+
+**A slip:** `s_c10_shadow` trained on all three shadow kinds, so `dev_shadow` wasn't an unseen-condition test for it. The queue should have passed `cast_kinds=edge`. Fixed in q2.
+
+#### C.4b The second queue, `q2` (27 Nov)
+
+`python scripts/17_queue.py --plan q2`. About 5½ hours.
+
+| Jobs | What it answers |
+|---|---|
+| Failure breakdowns of `s_c10_shadow`, `s_c8_ranges`, `v0_long`, `s_base` on `dev_hard` and `dev_shadow` | Why the ranges hurt shadow; which failure kinds shadow training fixes |
+| `s_c10_edge` (8k): `cast_shadow=0.3 cast_kinds=edge`, plus its failure breakdown | C10 properly: does training on hard-edge shadows help with blinds and dapple it never saw? |
+| `s_base_seed3`, `s_c29_inverted_seed2`, `s_c30_convnext_seed2`, `s_c24_silu_seed2` (8k each) | A three-seed noise floor, and whether the three "at the noise" parts hold up |
+| `compare_screens2.md` | All short runs and seeds in one table |
+| `v1` (30k): v0 + `cast_shadow=0.3`, then evaluation with `--ablate`, failures and pose; `compare_v1.md` | The likely new baseline |
+
+Rule for reading it (D85): a part counts as better only if both of its seeds beat the spread of the three `s_base` seeds on `dev_shadow`, with no loss on `dev_hard`. Otherwise it's "no measurable effect", and a cheaper part with no measurable loss (inverted, ConvNeXt) can still win on cost once it's timed on real hardware.
+
 #### C.5 A learned reader, and comparing readers (C19, added 26 Nov)
 
 Today the id comes from plain code (`src/decoding/reader.py` + `decoder.py`): flatten the marker using our corners, adaptive black/white per cell, match against the 50 codes with at most 1 wrong bit. OpenCV is not involved except for its image functions. OpenCV's own detector reads with one cut-off for the whole marker.
@@ -264,6 +299,8 @@ Counted per `dev` set and per size bin: correct, rejected, **wrong id**. Wrong i
 
 Comparison 1 says which reader is better; comparison 2 says whether it changes the overall result. Together they stop a reader taking credit for better corners, or the other way round. C23 (OpenCV's squares read by our readers) is the third side of the same picture.
 
+**Evidence from `v0` (27 Nov):** on `dev_hard` every marker is found and only 2 quads have the wrong shape, so the corners are good. The unread ones are mostly *covered*: 29.9% unread when over 15% is covered, 1.9% when nothing is. A covered cell is a known unknown, which suggests a reader that marks cells it can't see as "unknown" rather than guessing: a dictionary with minimum distance 4 can still identify a marker with up to 3 unknown bits, against only 1 wrong bit. After shadow training (`s_c10_shadow`) every marker under shadow is found too, and reading is the only loss left: 7.4% on `dev_shadow`, 12.6% under blinds, 4% under hard-edge shadows in every run. So the reader is now the main bottleneck on both hard sets. The design is being worked out in a separate session (27 Nov).
+
 **Before building:** read the `v0` failure breakdown. If most unread markers have bad corners ("wrong shape" or corner error over a quarter cell), a better reader won't fix them, and the corners come first. The validation figure (0.961 read) skips the polish, so the `dev` figure with polish may be higher.
 
 **Passes when:** both comparison tables exist, and the learned reader is either kept (more correct on `dev_shadow` and with nudged corners, no more wrong ids) or dropped with the numbers that say why.
@@ -276,7 +313,7 @@ Pose comes from corners: the detector's 4 corners go into OpenCV's square-marker
 |---|---|
 | `src/data/pose.py`: markers rendered through a real camera (1000 px focal length, 1280x720), so each one has an exact true pose | **Done.** True corners into the solver give the true pose back to under 0.001° |
 | `scripts/16_pose.py --make`: builds `dev_pose` (seed 1105) and `test_pose` (seed 1005); reports rotation error, position error and flip rate, per detector and on the markers every detector found | **Done** |
-| Run it on `v0` | **Queued** (C.4, `v0_pose`) |
+| Run it on `v0` | **Done** (27 Nov): median rotation CNN 0.09°, OpenCV 0.35°, OpenCV + edge polish 0.09°; flips 1.0%, 3.6%, 1.1%. Flips are almost all under 40 px. `05-results.md` section 13.4 |
 | One experiment: a head that predicts pose directly, to answer "why not end to end?" | Later, if time |
 
 First numbers (smoke-run weights, `dev_pose`, 408 markers every detector found): median rotation error OpenCV 0.35°, OpenCV AprilTag mode 0.18°, CNN 0.09°. Flipped poses 3.2%, 2.2% and 1.2%. OpenCV with the same edge polish matches the CNN, so the credit belongs to the polish. Flips happen almost only on markers under 40 px.
@@ -348,7 +385,7 @@ Expect the result to be: OpenCV is as good or better on clean, sharp images, and
 
 | Risk | How likely | Sign | What to do |
 |---|---|---|---|
-| Large or steep markers get one corner badly wrong | Seen in the smoke run | Strict recall well under loose recall; p95 corner error in the tens of px | Bigger training images and longer training first (C9). If it stays: let each corner peak vote for its centre, so grouping no longer depends on the rough step |
+| Large or steep markers get one corner badly wrong | Seen in the smoke run. **Gone in v0** (2 wrong-shape quads in 1,797 on `dev_hard`) | Strict recall well under loose recall; p95 corner error in the tens of px | Bigger training images and longer training first (C9). If it stays: let each corner peak vote for its centre, so grouping no longer depends on the rough step |
 | Markers under 16 px are not found | Medium | Recall by side falls off below 16 px | Report the size limit as a finding with its cause: one output cell covers 4 px. OpenCV also drops to 0.91 there |
 | Corners not precise enough to read ids | Medium | Candidate recall high, final recall low | The edge polish is already in and tolerates a 2 px start. If raw corners are worse than that on small markers, train longer or at higher resolution before changing the design |
 | Network learns a synthetic shortcut | Medium | Great on synthetic, poor on photos | Phase D finds it. Photo backgrounds and the paste fix reduce it |
@@ -387,7 +424,8 @@ python scripts/13_corner_polish.py data/test_hard         # corner polish on its
 python scripts/14_make_figures.py --eval outputs/eval --log runs/v0/log.csv --weights runs/v0/best.pt
 python scripts/15_failures.py data/dev_clean data/dev_hard data/dev_shadow --weights runs/v0/best.pt
 python scripts/16_pose.py --make --weights runs/v0/best.pt --out outputs/eval/v0
-python scripts/17_queue.py                             # the overnight queue; --quick tests it in minutes
+python scripts/17_queue.py --plan night1               # the first overnight queue; --quick tests it in minutes
+python scripts/17_queue.py --plan q2                   # the second queue (27 Nov)
 python scripts/18_compare.py s_base s_c24_silu --baseline s_base --noise s_base_seed2
 ```
 

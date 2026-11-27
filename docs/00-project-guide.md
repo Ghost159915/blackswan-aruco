@@ -36,7 +36,8 @@ Further conditions from the brief: dictionary `DICT_4X4_50`; the result should b
 | Network, loss, training, detector wrapper | Done, round-trip tested |
 | Evaluation of all detectors, robustness sweeps | Done |
 | A properly trained network | **Done**: `v0`, 30,000 steps on the RTX 5070 Ti (validation recall 1.000, corner error 0.21 px, ids read 0.961). `dev` evaluation in the overnight queue |
-| Overnight queue: noise floor, 12 screening runs, long run | **Running** from 26 Nov (`02-plan.md`, C.4) |
+| First overnight queue: v0 on `dev`, noise floor, 12 screening runs, long run | **Done** 27 Nov (`05-results.md`, section 13) |
+| Second queue (`q2`): seeds, unseen shadows, `v1` | **Running** 27 Nov (`02-plan.md`, C.4b) |
 | Real photos | **To do** |
 | Report | **To do** |
 
@@ -257,7 +258,7 @@ Run from the project root. On Windows use `python`, on macOS `python3`.
 | `14_make_figures.py [--eval dir] [--log file] [--weights w]` | Redraws every figure in `docs/figures/` | 19 PNG files |
 | `16_pose.py [dirs] [--make] [--weights w]` | Pose: builds `dev_pose` and `test_pose` with `--make`, then rotation error, position error and flip rate per detector, overall and on the markers every detector found | Two tables, plus tables by size and tilt |
 | `15_failures.py <dirs> --weights w` | Sorts every marker into read / not spotted / weak peak / wrong shape / not read / wrong id, by size, tilt, cover and shadow, with pictures in `outputs/failures/<run>/` | One table per dataset |
-| `17_queue.py [--wait-for runs/x] [--quick]` | Runs the overnight list of training and evaluation jobs unattended. Skips finished jobs, resumes training, continues past failures | `outputs/queue/summary.txt`, one log per job |
+| `17_queue.py [--plan night1/q2] [--wait-for runs/x] [--quick]` | Runs a named list of training and evaluation jobs unattended. Skips finished jobs, resumes training, continues past failures | `outputs/queue/summary.txt`, one log per job |
 | `18_compare.py <runs> --baseline b [--noise n] [--out f]` | Runs against a baseline on the `dev` sets: recall ± SE, markers only one run found, sign test | A markdown table |
 
 ### Training options
