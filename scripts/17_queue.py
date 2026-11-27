@@ -201,7 +201,41 @@ def q3(quick):
     return jobs
 
 
-PLANS = {"night1": night1, "q2": q2, "q3": q3}
+V2_MIX = ["--mix", "base=0.6", "page=0.25", "small=0.15"]  # b_page_small, the q3 winner
+
+
+def learned(reader):
+    # read with the small network from 24_train_reader.py instead of the adaptive reader
+    return ["reader=learned", f"reader_weights=runs/{reader}/best.pt"]
+
+
+def q4(quick):
+    if quick:
+        raise SystemExit("q4 has no quick version; test the queue itself with --plan q3 --quick")
+    five = DEV + ["data/dev_page", "data/dev_small"]
+    jobs = [("reader_r2", [PY, "scripts/24_train_reader.py", "--out", "runs/reader_r2", "--steps", "20000",
+                           "--batch", "256"], None)]
+    for name, extra in [("v2", []), ("v2_seed2", ["--seed", "2"])]:
+        jobs.append((name, [PY, *train_job(name, ["--bank", "data/bank", *V2_MIX, *extra], 30000, quick)],
+                     (f"runs/{name}", 30000)))
+    # v2 with each reader: the adaptive row is the ablation for the report
+    evals = {"v2_adaptive": ("v2", []), "v2_learned": ("v2", learned("reader_r1")),
+             "v2_learned_r2": ("v2", learned("reader_r2")), "v2_seed2_learned": ("v2_seed2", learned("reader_r1"))}
+    for name, (run, reader) in evals.items():
+        jobs.append((name, [PY, "scripts/11_evaluate.py", *five, "data/dev_edge", "--weights", f"runs/{run}/best.pt",
+                            "--cnn-only", *NEW_DECODING, *reader, "--out", f"outputs/eval/{name}"], None))
+    jobs.append(("v2_failures", [PY, "scripts/15_failures.py", *five, "--weights", "runs/v2/best.pt", *NEW_DECODING,
+                                 *learned("reader_r1"), "--out", "outputs/failures/v2_learned"], None))
+    jobs.append(("v2_pose", [PY, "scripts/16_pose.py", "--weights", "runs/v2/best.pt", "--out", "outputs/eval/v2"],
+                 None))
+    runs = ["v1_dec_new", "b_page_small_learned", "v2_adaptive", "v2_learned", "v2_learned_r2", "v2_seed2_learned"]
+    jobs.append(("compare_q4", [PY, "scripts/18_compare.py", *runs, "--baseline", "v2_learned", "--noise",
+                                "v2_seed2_learned", "--out", "outputs/queue/compare_q4.md", "--datasets",
+                                *(Path(d).name for d in five)], None))
+    return jobs
+
+
+PLANS = {"night1": night1, "q2": q2, "q3": q3, "q4": q4}
 
 
 def log_line(text):
