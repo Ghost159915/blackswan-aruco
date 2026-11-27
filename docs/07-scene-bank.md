@@ -143,7 +143,7 @@ v0, same weights, decoding as it was against the new settings: `dev_hard` 0.945 
 
 ## 8. The queue for it
 
-`python scripts/17_queue.py --plan q3 --wait-for ""` runs, in order:
+`python scripts/17_queue.py --plan q3 --wait-for=` runs, in order (written `--wait-for=` because PowerShell drops an empty `""`):
 
 1. The bank, and `dev_page` and `dev_small`.
 2. v1 on all five dev sets with the decoding as it was and with the new settings (`v1_dec_old`, `v1_dec_new`), OpenCV's rows on the two new sets, and v1's failure kinds on them.

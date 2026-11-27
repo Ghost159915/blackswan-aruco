@@ -7,6 +7,7 @@ import torch
 
 from src.data.targets import QUAD_UNIT, STRIDE, to_image, to_input
 from src.decoding.decoder import all_rotations, dictionary_bits, match_bits, read_cells, unwarp
+from src.decoding.learned import LearnedReader
 from src.decoding.polish import POLISH, side_of
 from src.decoding.reader import read_cells_adaptive
 from src.models.markernet import MarkerNet
@@ -142,7 +143,7 @@ def read_marker(image, corners, reference, max_border_wrong=4, reader="adaptive"
 class CNNDetector:
     def __init__(self, weights=None, model=None, device=None, score_thr=0.3, corner_thr=0.2, polish="edges",
                  read_ids=True, use_snap=True, use_regroup=True, reader="adaptive", half=False, snap_floor=4.0,
-                 both_quads=False):
+                 both_quads=False, reader_weights=None):
         self.device = torch.device(device) if device else pick_device()
         if model is None:
             checkpoint = torch.load(weights, map_location="cpu")
@@ -159,6 +160,13 @@ class CNNDetector:
         self.snap_floor, self.both_quads = snap_floor, both_quads
         dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
         self.reference = all_rotations(dictionary_bits(dictionary))
+        # reader="learned" reads with the small network from scripts/24_train_reader.py
+        self.learned = LearnedReader(reader_weights, self.reference, self.device) if reader == "learned" else None
+
+    def read(self, image, corners):
+        if self.learned is not None:
+            return self.learned.read(image, corners)
+        return read_marker(image, corners, self.reference, reader=self.reader)
 
     @torch.no_grad()
     def heads(self, image):
@@ -184,13 +192,13 @@ class CNNDetector:
             if self.polish:
                 marker["corners"] = POLISH[self.polish](image, marker["corners"])
             if self.read_ids:
-                result = read_marker(image, marker["corners"], self.reference, reader=self.reader)
+                result = self.read(image, marker["corners"])
                 plain = marker.pop("plain", None)
                 if result is None and plain is not None:
                     # regrouping can borrow a corner from the marker next door, so the quad from before it gets a go
                     if self.polish:
                         plain = POLISH[self.polish](image, plain)
-                    result = read_marker(image, plain, self.reference, reader=self.reader)
+                    result = self.read(image, plain)
                     if result is not None:
                         marker["corners"] = plain
                 if result is not None:
