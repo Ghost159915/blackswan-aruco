@@ -22,6 +22,7 @@ SEED = 5001  # bank 4001, test sets 1000+, validation 2001, sweeps 3000; held-ou
 KIND_NAMES = {POSITIVE: "marker", NEAR_MISS: "near miss", BACKGROUND: "background", OPENCV: "opencv square"}
 SIDE_BINS = [0, 8, 10, 13, 16, 24, 1e9]
 WRONG_COST = 100  # a wrong id or a read on junk counts as much as 100 markers missed
+SLACK = 0.005  # share of markers given up for stricter settings: real junk is harder than the held-out crops
 
 
 def parse_args():
@@ -42,6 +43,7 @@ def parse_args():
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--max-minutes", type=float, default=0, help="save and stop after this long; 0 = no limit")
     parser.add_argument("--device", default=None)
+    parser.add_argument("--repick", action="store_true", help="only choose new reading settings for --out's weights")
     return parser.parse_args()
 
 
@@ -140,17 +142,48 @@ def tally(ids, data, truth):
 
 
 def pick_settings(whiteness, scores, data, reference, truth):
-    best, best_value = dict(SETTINGS), -math.inf
-    for min_score in (0.2, 0.35, 0.5, 0.65, 0.8, 0.9):
+    rows = []
+    for min_score in (0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.95):
         for max_cost in (1.5, 2.0, 2.5, 3.0, 3.5):
             for min_margin in (1.0, 1.5, 2.0, 2.5, 3.0):
                 settings = dict(SETTINGS, min_score=min_score, max_cost=max_cost, min_margin=min_margin)
                 ids, _, _ = decode(whiteness, scores, reference, settings)
                 right, wrong, junk_read = tally(ids, data, truth)
-                value = right.sum() - WRONG_COST * (wrong.sum() + junk_read.sum())
-                if value > best_value:
-                    best, best_value = settings, value
-    return best
+                rows.append((settings, int(right.sum()), int(wrong.sum() + junk_read.sum())))
+    clean = [row for row in rows if row[2] == 0]
+    if not clean:
+        return max(rows, key=lambda row: row[1] - WRONG_COST * row[2])[0]
+    # no mistakes on the held-out crops, then the strictest settings that read nearly as many markers
+    # (a looser marker score let a real junk quad through on the live frames)
+    most = max(row[1] for row in clean)
+    near = [row for row in clean if row[1] >= most - SLACK * int((data["marker"] == 1).sum())]
+    return max(near, key=lambda row: (row[0]["min_score"], -row[0]["max_cost"], row[0]["min_margin"]))[0]
+
+
+def choose(net, val, device):
+    reference = all_rotations(dictionary_bits(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)))
+    whiteness, scores = predict(net, val["crops"], device)
+    truth = true_ids(val["cells"], reference)
+    settings = pick_settings(whiteness, scores, val, reference, truth)
+    return settings, report(whiteness, scores, val, reference, truth, settings)
+
+
+def repick(args, out, device):
+    # new reading settings for weights already trained; the network itself is left as it is
+    checkpoint = torch.load(out / "best.pt", map_location="cpu")
+    net = ReaderNet(**checkpoint.get("net_args", {})).to(device)
+    net.load_state_dict(checkpoint["model"])
+    net.eval()
+    settings, text = choose(net, load(args.crops, "val", args.val_shards), device)
+    print(text)
+    checkpoint["read_settings"] = settings
+    torch.save(checkpoint, out / "best.pt")
+    (out / "report.txt").write_text(text + "\n")
+    if (out / "config.json").exists():
+        with open(out / "config.json") as f:
+            config = json.load(f)
+        with open(out / "config.json", "w") as f:
+            json.dump(dict(config, read_settings=settings), f, indent=2)
 
 
 def report(whiteness, scores, data, reference, truth, settings):
@@ -187,12 +220,15 @@ def save(path, net, optimiser, step, args, settings=None):
 
 def main():
     args = parse_args()
+    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    out = Path(args.out)
+    if args.repick:
+        repick(args, out, device)
+        return
     build(args)
     if args.build_only:
         return
     torch.manual_seed(args.seed)
-    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
-    out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     train, val = load(args.crops, "train", args.shards), load(args.crops, "val", args.val_shards)
     print(f"{len(train['crops'])} training crops ({int(train['marker'].sum())} markers), {len(val['crops'])} held out")
@@ -232,11 +268,7 @@ def main():
             print(f"stopped at step {step} of {args.steps}; run again with --resume")
             return
     net.eval()
-    reference = all_rotations(dictionary_bits(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)))
-    whiteness, scores = predict(net, val["crops"], device)
-    truth = true_ids(val["cells"], reference)
-    settings = pick_settings(whiteness, scores, val, reference, truth)
-    text = report(whiteness, scores, val, reference, truth, settings)
+    settings, text = choose(net, val, device)
     print(text)
     (out / "report.txt").write_text(text + "\n")
     save(out / "best.pt", net, optimiser, step, args, settings)
