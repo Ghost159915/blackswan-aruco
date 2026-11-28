@@ -1,0 +1,55 @@
+{
+ "note": "Numbers behind the README's result figures (scripts/25_readme_figures.py). State on 27 Nov 2026, after queue q4. Development sets only: seeds 1101 to 1107, 300 pictures of 1280x720 each. No test-set number is in this file. numpy 2.5.5, opencv-python 5.1.0.95. Each block names what produced it. outputs/ and runs/ are not in git, so the files named there are on the training PC or the Mac.",
+ "dev_sets": {
+  "source": "OpenCV rows: scripts/11_evaluate.py data/dev_* with no weights; run again on 28 Nov on a fresh machine, same numbers. CNN rows: scripts/17_queue.py, plan night1 (v0; docs/05-results.md section 13.1), plan q3 (v1 is job v1_dec_new) and plan q4 (jobs v2_adaptive, v2_learned, v2_learned_r2), in outputs/eval/<job>/ and outputs/queue/compare_*.md. v0 was scored with the decoding as it was on 26 Nov; v1 and v2 with --detector both_quads=true snap_floor=2. null: not scored",
+  "level": "final: found and read with the right id",
+  "sets": ["dev_clean", "dev_edge", "dev_hard", "dev_shadow", "dev_page", "dev_small"],
+  "name": ["clean", "near the frame", "hard", "shadow", "pages", "small"],
+  "markers": [1798, 1800, 1797, 1798, 1986, 1800],
+  "recall": {
+   "opencv": [0.974, 0.819, 0.731, 0.547, 0.739, 0.336],
+   "opencv_border0": [0.999, 0.999, 0.744, 0.556, 0.739, 0.338],
+   "opencv_apriltag": [0.984, 0.943, 0.729, 0.281, 0.608, 0.167],
+   "v0": [1.000, 0.999, 0.939, 0.872, null, null],
+   "v1": [1.000, null, 0.939, 0.925, 0.640, 0.688],
+   "v2_adaptive": [1.000, 1.000, 0.939, 0.925, 0.906, 0.848],
+   "v2_learned_r1": [1.000, 1.000, 0.933, 0.994, 0.968, 0.891],
+   "v2_learned_r2": [1.000, 1.000, 0.987, 0.999, 0.991, 0.959]
+  },
+  "false_alarms_six_sets": {"v2_adaptive": 27, "v2_learned_r1": 1, "v2_learned_r2": 2}
+ },
+ "sweeps": {
+  "source": "scripts/11_evaluate.py --sweep --weights runs/v0/best.pt (queue night1, job v0_sweeps); docs/05-results.md section 13.5. Clean 640x480 scenes with one condition made worse, about 300 markers per level. The CNN is v0, the first GPU run; v2 has not been swept",
+  "level": "final: found and read with the right id",
+  "rows": [
+   {"group": "Something lying on the marker", "label": "cover 0.1 of the side", "opencv_border0": 0.463, "cnn": 0.937},
+   {"group": "Something lying on the marker", "label": "cover 0.2 of the side", "opencv_border0": 0.097, "cnn": 0.770},
+   {"group": "Something lying on the marker", "label": "cover 0.3 of the side", "opencv_border0": 0.010, "cnn": 0.488},
+   {"group": "A shadow thrown across it", "label": "hard edge, strength 0.7", "opencv_border0": 0.184, "cnn": 0.943},
+   {"group": "A shadow thrown across it", "label": "hard edge, strength 0.85", "opencv_border0": 0.030, "cnn": 0.662},
+   {"group": "A shadow thrown across it", "label": "kind: hard edge", "opencv_border0": 0.532, "cnn": 0.953},
+   {"group": "A shadow thrown across it", "label": "kind: blinds", "opencv_border0": 0.593, "cnn": 0.803},
+   {"group": "A shadow thrown across it", "label": "kind: dapple", "opencv_border0": 0.592, "cnn": 0.916},
+   {"group": "Blur", "label": "focus blur, sigma 3 px", "opencv_border0": 0.699, "cnn": 0.980},
+   {"group": "Blur", "label": "focus blur, sigma 4 px", "opencv_border0": 0.488, "cnn": 0.860},
+   {"group": "Blur", "label": "motion blur, 9 px", "opencv_border0": 0.682, "cnn": 0.930},
+   {"group": "Blur", "label": "motion blur, 15 px", "opencv_border0": 0.145, "cnn": 0.687},
+   {"group": "Size, tilt, noise, contrast", "label": "side 12 to 16 px", "opencv_border0": 0.907, "cnn": 0.977},
+   {"group": "Size, tilt, noise, contrast", "label": "tilt 65 to 75 degrees", "opencv_border0": 0.986, "cnn": 0.980},
+   {"group": "Size, tilt, noise, contrast", "label": "noise, sigma 40", "opencv_border0": 1.000, "cnn": 1.000},
+   {"group": "Size, tilt, noise, contrast", "label": "contrast 60 grey levels", "opencv_border0": 1.000, "cnn": 0.980},
+   {"group": "Size, tilt, noise, contrast", "label": "contrast 30 grey levels", "opencv_border0": 0.916, "cnn": 0.886}
+  ]
+ },
+ "live": {
+  "source": "The 37 frames kept from the first live test (27 Nov): MacBook Air camera at 1280x720, markers shown on a phone screen. 161 markers, labelled by fitting the known layout of the phone picture to each frame. Every detector was rerun on the saved frames. Frames, labels and replay.py are in outputs/live/ and outputs/live_review/ on the Mac. b_page_small is the 8,000-step screen of the v2 recipe, read by the first learned reader with a marker score of 0.8",
+  "side_px": ["under 10", "10 to 13", "13 to 16", "16 to 24", "24 to 40", "40 and up"],
+  "markers": [20, 8, 8, 38, 43, 44],
+  "read": {
+   "opencv_border0": [0, 2, 4, 27, 36, 35],
+   "v0": [0, 0, 0, 28, 42, 40]
+  },
+  "total": {"markers": 161, "opencv_border0": 104, "v0": 110, "b_page_small_learned": 147},
+  "wrong_reads": {"opencv_border0": 0, "v0": 1, "b_page_small_learned": 0}
+ }
+}
