@@ -10,6 +10,7 @@ The full documentation of the project: what it is for, how it is put together, w
 | How the detector works and why | `03-detector-design.md` |
 | Why each choice was made | `04-decisions.md` |
 | The numbers | `05-results.md` |
+| What to do next, and what to correct | `08-next-steps.md` |
 
 Figures are in `docs/figures/` and are redrawn by `scripts/14_make_figures.py`.
 

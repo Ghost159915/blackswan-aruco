@@ -252,3 +252,4 @@ The figures: `python scripts/25_readme_figures.py` redraws the result figures on
 - [`docs/05-results.md`](docs/05-results.md): the numbers up to `v0` and the first overnight queue
 - [`docs/06-live-test.md`](docs/06-live-test.md): how to run the live camera test
 - [`docs/07-scene-bank.md`](docs/07-scene-bank.md): pages, small markers, the scene bank and the decoding fixes
+- [`docs/08-next-steps.md`](docs/08-next-steps.md): what to do next, the corrections still to make, and improvements if time allows
