@@ -140,8 +140,9 @@ def procedural_background(rng, h, w):
     return np.clip(canvas, 0, 255)
 
 
-def make_background(rng, backgrounds, h, w):
-    if backgrounds and rng.uniform() < 0.7:
+def make_background(rng, backgrounds, h, w, photo_share=0.7):
+    # same single draw whatever the share, so older datasets stay reproducible
+    if backgrounds and rng.uniform() < photo_share:
         photo = photo_background(rng, backgrounds, h, w)
         if photo is not None:
             return photo
@@ -359,7 +360,7 @@ def make_scene(rng, dictionary, h, w, cfg=TRAIN, backgrounds=None):
         # imported here because pages.py imports this file
         from src.data.pages import make_page_scene
         return make_page_scene(rng, dictionary, h, w, cfg, backgrounds)
-    canvas = make_background(rng, backgrounds, h, w)
+    canvas = make_background(rng, backgrounds, h, w, cfg.get("photo_share", 0.7))
     labels, ignored, placed = [], [], []
     records = []  # every pasted marker, in the order it was placed
     n_markers = int(rng.integers(cfg["n_markers"][0], cfg["n_markers"][1] + 1))

@@ -36,6 +36,8 @@ SETS = {
     # 1005 and 1105 belong to the pose sets (16_pose.py)
     "test_page": (1006, dict(CLEAN, **PAGES)),
     "test_small": (1007, dict(CLEAN, **SMALL)),
+    # dev_clean's recipe on real photos only, never used in training: junk quads from real backgrounds
+    "test_photo": (1008, dict(CLEAN, **FAIR, photo_share=1.0)),
     # development sets: same recipes, new seeds. every decision is made on these, the test sets only report
     "dev_clean": (1101, dict(CLEAN, **FAIR)),
     "dev_hard": (1102, dict(TRAIN, **FAIR)),
@@ -43,13 +45,16 @@ SETS = {
     "dev_shadow": (1104, dict(CLEAN, **FAIR, cast_shadow=1.0)),
     "dev_page": (1106, dict(CLEAN, **PAGES)),
     "dev_small": (1107, dict(CLEAN, **SMALL)),
+    "dev_photo": (1108, dict(CLEAN, **FAIR, photo_share=1.0)),
 }
+# only these sets use --backgrounds, each its own half of the held-out photos
+PHOTOS = {"test_photo": "test", "dev_photo": "dev"}
 
 
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--images", type=int, default=300)
-    parser.add_argument("--backgrounds", default=None, help="folder of photos never used for training")
+    parser.add_argument("--backgrounds", default=None, help="held-out photos with dev/ and test/ inside, for the photo sets only")
     parser.add_argument("--only", nargs="+", default=None, choices=list(SETS))
     return parser.parse_args()
 
@@ -66,10 +71,18 @@ def plain(value):
 def main():
     args = parse_args()
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
-    backgrounds = load_backgrounds(args.backgrounds) if args.backgrounds else None
     for name, (seed, cfg) in SETS.items():
         if args.only and name not in args.only:
             continue
+        photo_dir, backgrounds = None, None
+        if name in PHOTOS:
+            if not args.backgrounds:
+                print(f"{name}: skipped, it needs --backgrounds")
+                continue
+            photo_dir = Path(args.backgrounds) / PHOTOS[name]
+            backgrounds = load_backgrounds(photo_dir)
+            if not backgrounds:
+                raise SystemExit(f"no photos in {photo_dir}")
         rng = np.random.default_rng(seed)
         out_dir = Path("data") / name
         (out_dir / "images").mkdir(parents=True, exist_ok=True)
@@ -84,7 +97,7 @@ def main():
         n_markers = sum(len(m) for m in labels.values())
         # the seed alone doesn't define the data, so the settings are saved next to it
         meta = {"seed": seed, "n_images": args.images, "n_markers": n_markers, "canvas": [CANVAS_W, CANVAS_H],
-                "backgrounds": args.backgrounds or "procedural", "opencv": cv2.__version__,
+                "backgrounds": str(photo_dir) if photo_dir else "procedural", "opencv": cv2.__version__,
                 "settings": {key: plain(value) for key, value in cfg.items()}}
         with open(out_dir / "labels.json", "w") as f:
             json.dump({"meta": meta, "images": labels}, f, indent=1)

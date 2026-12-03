@@ -133,7 +133,7 @@ def draw_page(rng, dictionary, spots, ids, page_w, page_h, per_unit, bezel, text
 
 def make_page_scene(rng, dictionary, h, w, cfg, backgrounds=None):
     # several markers printed close together on one white page: a sheet, a board, a phone screen
-    canvas = make_background(rng, backgrounds, h, w)
+    canvas = make_background(rng, backgrounds, h, w, cfg.get("photo_share", 0.7))
     kind = cfg["page_kinds"][rng.integers(len(cfg["page_kinds"]))]
     text = bool(rng.uniform() < 0.5)
     spots, page_w, page_h = page_layout(rng, kind, cfg["page_gap"], text)

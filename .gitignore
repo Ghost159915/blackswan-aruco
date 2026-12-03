@@ -15,3 +15,6 @@ __pycache__/
 
 # training runs and weights, rebuilt by scripts/09_train.py
 /runs/
+
+# mac finder files
+.DS_Store
