@@ -462,6 +462,93 @@ When a decision changes, add a new entry and mark the old one "replaced by Dxx".
 ### D72. Training stops on day 24
 - **Why:** the PC is sold on 22 Dec. The last days are for measuring and writing, which need no graphics card.
 
+### D100. Photos stay in the training recipe; the 10 px floor gets looked at again (3 Dec)
+- **Chose:** the final recipe keeps a share of photo scenes. In the screen it was 15% of the `photo` kind, which puts a real photo behind about one training scene in ten.
+- **Over:** leaving photos out and trusting the reader to reject the junk; or dropping photos because of what they cost on small markers.
+- **Why:** the reader already rejects the junk, so the gain is not accuracy. It is time. Every junk quad goes through the edge polish and the reader, and on real photos a network trained without them proposes about 60 a picture. A detector that runs at 2.4 pictures a second on a busy background does not meet a 20 FPS target, however good its recall. The cost is 5 points of finding in markers of 8 to 10 px, a size training does not cover at all (D92).
+- **Evidence:** `05-results.md`, section 16. On `dev_photo`: junk quads 58.1 and 61.6 a picture → 0.3 and 0.3; time 410 and 426 ms → 34 and 34 ms; reads +12 and +9 markers; false alarms 2 and 1 → 0 and 0. On `dev_small`: −25 and −29 markers, all at 8 to 10 px.
+- **Next:** one screen with small markers from about 7 px and `min_edge` 4 in place of `small`, in the photo recipe, two seeds. That revisits D92. The photo share of the final bank is still to be chosen; 10% was enough here.
+- **State:** kept. The follow-up screen is proposed, not run.
+
+### D99. Two checks for chance: a second seed, and resampling pictures (3 Dec)
+- **Chose:** before believing the drop on `dev_small`, (1) rerun both recipes with seed 2, and (2) resample the 300 pictures with replacement 4,000 times and read the 95% range of the difference.
+- **Over:** the per-marker error bar or sign test alone; or acting on seed 1.
+- **Why:** two different kinds of chance are in the number. Markers in one picture share its background and blur, so they are not independent, and an error bar that treats them as independent is too narrow. Resampling whole pictures asks: would other pictures show the same difference between these two sets of weights? The seed asks something else: would another training run of the same recipe show it (D85)? A result needs both.
+- **Evidence:** seed 1 showed −12 on `dev_page` and −25 on `dev_small`. The range over pictures put `dev_page` inside chance (−26 to +1) and `dev_small` outside it (−43 to −7). Seed 2 then gave 0 and −29. The two checks agreed, and the seed-1 table alone would have reported a cost on pages that is not there.
+- **State:** kept. The resampling was done by hand this session; it is to be added to `src/evaluation/report.py` so every table can carry it.
+
+### D98. Screen a change against the recipe we will ship (3 Dec)
+- **Chose:** photos were tested by moving 15 points of the base share to the `photo` kind in `b_page_small`'s mix (base 0.60 → 0.45, page 0.25, small 0.15, photo 0.15).
+- **Over:** a screen against `b_base`, as the plan's step 5 first said.
+- **Why:** the final network uses the page and small mix. A screen against `b_base` could not say whether photos help, or cost anything, once pages and small markers are in. Taking the share out of base leaves pages and small markers where they were, so it stays one change.
+- **Evidence:** the cost that turned up is on small markers. A screen against `b_base`, which has no small markers in training, could not have shown it.
+- **Prediction first:** written before the result (`05-results.md`, section 16.2), and partly wrong.
+
+### D97. `dev_photo` and `test_photo`: the clean recipe on held-out photos, built by a script that cannot overwrite the other sets (3 Dec)
+- **Chose:** two new sets with `dev_clean`'s recipe and a held-out photo behind every picture (`photo_share=1.0`). In `10_make_testsets.py`, `--backgrounds` now reaches only these two sets, each reads its own subfolder (`dev`, `test`), and without it they are skipped.
+- **Over:** measuring junk only on the Mac's 37 live frames; a hard recipe on photos; `--backgrounds` applying to every set, as it did.
+- **Why:**
+  - No set on the PC had a real background. There, a photo screen could only have shown that photos do no harm, never that they help.
+  - With `dev_clean`'s recipe the background is the only difference from `dev_clean`, so a change in the score comes from the photos and nothing else.
+  - Every set writes to `data/<name>`. One run with `--backgrounds` and no `--only` would have replaced the existing `dev` and `test` sets with different pictures under the same names, and every earlier number would have stopped being reproducible without anyone noticing.
+- **`photo_share`:** the generator put a photo behind 70% of scenes when it had photos. The 0.7 is now a setting with the same default, compared against the same single random draw, so no other random number moves.
+- **Evidence:** `dev_clean`, `dev_page` and `dev_small` built with the old and the new code are identical byte for byte.
+- **State:** kept. `test_photo` is built and has not been scored.
+
+### D96. Hold photos out before anything is trained (3 Dec)
+- **Chose:** COCO val2017 from the official zip (5,000 photos, 0.8 GB). The last 1,000 by file name were moved out before the bank was built, then split 500 for `dev` and 500 for `test`. Training draws from the other 4,000.
+- **Over:** the full COCO 2017 from Kaggle (about 25 GB, needs a login); training on all 5,000 and finding other photos later; splitting after training.
+- **Why:** a test on photos the network trained on says little. And once a bank is built, nobody can say which photos the network has seen unless the split came first. Doing it first cost one command.
+- **Limit:** the held-out photos come from the same collection as the training photos. So `dev_photo` tests unseen photos, not an unseen kind of scene. The recorded real set is the test for that.
+- **State:** kept. The folders must not be moved or renamed: the bank and the sets record their paths.
+
+### D95. `v2`: 60% base, 25% pages, 15% small, read by `reader_r2` (27 Nov)
+- **Chose:** `v2` is v1's recipe with 25% page scenes and 15% small-marker scenes, 30,000 steps from the bank, the new decoding (D91) and the learned reader (D94).
+- **Over:** pages alone or small markers alone; the adaptive reader.
+- **Why:** in q3 the mix kept both gains (`dev_page` 0.898, `dev_small` 0.842) and cost nothing measurable on the old sets.
+- **Evidence:** `05-results.md`, section 15. With `reader_r2`: `dev_hard` 0.987, `dev_shadow` 0.999, `dev_page` 0.991, `dev_small` 0.959, no wrong ids. `v2_seed2` is within 0.005 of `v2` on every set.
+- **State:** the best result so far. The final training (9 to 13 Dec) repeats it with three seeds and adds photos (D100).
+
+### D94. The learned reader reads every marker, with its threshold picked strict (27 Nov)
+- **Chose:** the learned reader (D84) replaces the adaptive one. Its settings are picked in this order: no mistake on held-out crops first, then the strictest settings within 0.5% of the most reads. `reader_r2`, marker score 0.95.
+- **Over:** the adaptive or soft reader; a size guard that refuses to read quads under 10 px; picking the threshold that reads the most.
+- **Why:** once the network found small markers, the plain readers started to give wrong ids (q3: 14 for `b_page` on `dev_page`, 8 for `b_small` on `dev_small`). A wrong id is the worst failure for a docking marker: a missed marker costs a frame, but a wrong id is believed. So the threshold is a safety setting, not a recall setting.
+- **Evidence:** on `v2`, false alarms on the six dev sets fell from 27 (adaptive) to 2, with no wrong id, while reads rose on every set. On real junk from the live frames (615 quads): learned 0 accepted, soft 8, adaptive 21. On the live frames the stricter threshold (0.8) gave 147 reads and 0 wrong; 0.2 gave one wrong read.
+- **Open:** the CNN rows now mix finding with reading. OpenCV's squares read by the learned reader is the missing row.
+
+### D93. Keep the edge polish (27 Nov)
+- **Chose:** the polish stays on for every marker size.
+- **Over:** switching it off under about 13 px, where a cell is under 2 px wide and the polish's own error was expected to hurt.
+- **Evidence:** with the polish off `b_page` fell from 0.898 to 0.848 on `dev_page` (wrong-shape quads 88 → 170) and `b_small` from 0.847 to 0.708 on `dev_small` (wrong ids 8 → 23).
+- **Why the prediction was wrong:** it assumed the network's own corners are good to 0.25 px on small markers. They are rougher, so the polish still helps.
+
+### D92. Training starts at 10 px (27 Nov)
+- **Chose:** the `small` kind draws sides of 10 to 28 px. The older rule stays: a marker with an edge under 8 px is in the picture but is neither rewarded nor punished.
+- **Over:** teaching the network markers down to 8 px, the sizes `dev_small` and `dev_page` hold.
+- **Why:** the network's job is to hand the reader quads it can read. Given the true corners, the plain reader is safe from 10 px (1 wrong id in 719 markers) and starts to guess below it; under 8 px on a page it gives more wrong ids than right ones.
+- **Evidence:** `07-scene-bank.md`, section 6.
+- **State:** to be looked at again (D100). The floor was set for the plain reader. The learned reader reads below 10 px without wrong ids, and on 3 Dec the missing sizes turned out to be where photo training costs.
+
+### D91. Three faults found by feeding the decoder perfect outputs (27 Nov)
+- **Chose:** (1) where two corners fall within two output cells, each cell learns the step to the nearer corner; (2) `both_quads`: if the regrouped quad cannot be read, try the quad from before regrouping; (3) `snap_floor=2`: the snap radius may shrink to 2 px, not 4.
+- **Over:** blaming the network or the 1/4-resolution design for the misses on close-set markers, and retraining.
+- **Why:** the decoder was given the *perfect* outputs for page scenes and still built right-shaped quads for only 0.46 to 0.85 of the markers. A fault that survives perfect inputs is in the decoder.
+- **Evidence:** 1.000 after the three fixes. On v1's weights `dev_page` +0.027 and nothing lost on the other sets.
+- **State:** (1) always on. (2) and (3) are settings, passed as `--detector both_quads=true snap_floor=2`; they become the defaults.
+
+### D90. Wider, not harder: pages and small markers as their own kinds of scene (27 Nov)
+- **Chose:** new kinds of training scene for what the live test showed was missing: `page` (markers close together on a white page) and `small` (markers of 10 to 28 px). `photo`, `large` and `soft` are defined for later.
+- **Over:** making every scene harder (wider ranges of ink, paper and tilt), which cost 0.053 on `dev_shadow` in the first queue.
+- **Why:** on the live frames the misses were finding, not reading. Training had no marker under 14 px, none closer than 0.9 side to another, and no white page. The scenes were not too easy, they were too narrow.
+- **Evidence:** `b_page_small` against `b_base`: `dev_page` +0.249, `dev_small` +0.162, markers not spotted on pages 364 → 0. On the live frames, with the learned reader, 147 of 161 read, against 110 for v0.
+
+### D89. A bank of scenes drawn once (27 Nov)
+- **Chose:** `23_make_bank.py` draws the training scenes once and saves them; `09_train.py --bank data/bank --mix ...` reads them. Each scene has its own seed and gets a random quarter turn when read.
+- **Over:** drawing every scene fresh during training.
+- **Why:** the processor drawing scenes was the limit, not the graphics card (15 to 40% busy). And a bank makes "which kinds of scene, in what shares" one flag.
+- **Evidence:** 21.5 to 22 training steps a second against about 4. An 8,000-step screen takes 6.5 minutes against about 35, so one idea with two seeds is screened and scored in about 20 minutes.
+- **Limits:** a bank is finite, so scenes repeat; final runs need fresh scenes or a bank about four times bigger. Bank runs are compared with bank baselines (`b_base`, `b_base_seed2`), not with the earlier fresh-scene screens.
+
 ### D88. No network part adopted yet; GPU timings are not evidence of speed (27 Nov)
 - **Chose:** keep the basic block, ReLU and batch norm for now. Inverted bottleneck and ConvNeXt stay as candidates for cost: 13.8 and 13.9 GFLOPs against 18.4, 1.03 M parameters against 1.83 M, with no measured accuracy loss.
 - **Over:** adopting the parts with the biggest single-seed gains (ConvNeXt +0.017, inverted +0.015, SiLU +0.012 on `dev_shadow`).

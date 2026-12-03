@@ -298,7 +298,7 @@ These say nothing about a Jetson. See `03-detector-design.md`, section 6.
 
 - ~~A properly trained network~~: trained 26 Nov (section 12). Its `dev` evaluation runs overnight.
 - Real photos. Every number above is from generated images, and the hard test set comes from the same generator the network trained on, which flatters the network.
-- Photo backgrounds in training.
+- ~~Photo backgrounds in training~~: measured 3 Dec (section 16).
 - ~~Spread between training runs with different seeds~~: measured 27 Nov (section 13.7).
 - Time on a Jetson.
 
@@ -528,3 +528,185 @@ Read by shadow kind:
 - **The loss from wider ranges (C8) and from longer training (C20) is all under blinds, and all in finding.** Not spotted under blinds: 10.1% (s_base) → 14.8% (wider ranges); 12.4% (v0) → 15.1% (v0_long). Edge and dapple shadows hardly move. A likely reason, not yet tested: blinds lay many parallel dark-light edges across the marker, and a network trained on fainter markers (C8), or trained longer on a world without such patterns (C20), is more ready to treat them as part of the background. Shadow training removes the problem entirely, so neither result is worth chasing on its own.
 - **Edge shadows leave 4% unread in every run,** whatever the training. That is a reader limit, not a network one.
 
+
+## 14. Pages, small markers and the scene bank (q3, 27 Nov)
+
+The first live camera test (`06-live-test.md`) showed three things the training scenes never held: markers set close together on a white page, markers under 14 px, and real backgrounds. `07-scene-bank.md` has the reasoning, the bank and the predictions. This section and the next two were measured on the PC (RTX 5070 Ti), 300 pictures a set.
+
+All runs below are 8,000 steps read from the bank, scored with the new decoding (`both_quads=true snap_floor=2`) and the adaptive reader. Source: `outputs/queue/compare_screens3.md`.
+
+| Run | What it is | `dev_clean` | `dev_hard` | `dev_shadow` | `dev_page` | `dev_small` |
+|---|---|---|---|---|---|---|
+| OpenCV, frame rule off | | 0.999 | 0.744 | 0.556 | 0.739 | 0.338 |
+| v1, decoding as it was | 30k steps, fresh scenes | 1.000 | 0.939 | 0.925 | 0.613 | 0.687 |
+| v1, new decoding | the same weights | 1.000 | 0.939 | 0.925 | 0.640 | 0.688 |
+| `b_base` | the v1 recipe from the bank | 1.000 | 0.935 | 0.924 | 0.649 | 0.681 |
+| `b_base_seed2` | seed 2: the noise | 1.000 | 0.937 | 0.923 | 0.646 | 0.654 |
+| `b_page` | 25% pages | 1.000 | 0.930 | 0.923 | **0.898** | 0.736 |
+| `b_small` | 20% small | 0.999 | 0.935 | 0.925 | 0.691 | **0.847** |
+| `b_page_small` | 25% pages, 15% small | 1.000 | 0.930 | 0.926 | **0.898** | **0.842** |
+
+- **Pages and small markers in training close the finding gap.** `b_page_small` against `b_base`: `dev_page` +0.249 (499 markers gained, 4 lost), `dev_small` +0.162 (295 gained, 4 lost). The network now beats OpenCV on both sets.
+- **The old sets hold.** `dev_hard` −0.005 (8 gained, 17 lost, p = 0.11), `dev_shadow` +0.002, `dev_clean` unchanged.
+- **The new decoding is free.** On v1's weights: `dev_page` +0.027, nothing lost on the other four sets.
+- **The seed gap on `dev_small` is large for the `b_base` runs** (−0.026, 32 gained and 79 lost). Neither run saw a marker under 14 px, so what they find there is luck. Once small markers are in training the gap shrinks (section 15).
+- **8,000 steps from the bank are worth about 30,000 fresh steps:** `b_base` 0.935 and 0.924 against v1's 0.939 and 0.925.
+- **Speed of training:** 21.5 to 22 steps a second from the bank against about 4 with fresh scenes. An 8,000-step screen takes 6.5 minutes against about 35.
+
+Failure kinds (`15_failures.py`, adaptive reader, as read on 27 Nov):
+
+| Set | Runs | Not spotted | Weak peak | Read | What is left |
+|---|---|---|---|---|---|
+| `dev_page` (1,986) | `b_base` → `b_page` | 364 → 0 | 239 → 6 | 1,289 → 1,783 | wrong shape 88, not read 95, **wrong id 14** |
+| `dev_small` (1,800) | `b_base` → `b_small` | 341 → 5 | | 1,225 → 1,525 | not read 210, **wrong id 8** |
+
+- **The limit moved from finding to reading, and wrong ids came with it.** Once the network finds small markers, the plain reader starts to give wrong ids: on pages 4.3% of the markers under 10 px, 1.6% at 10 to 13 px, 0.6% at 13 to 16 px. A wrong id is the worst failure for a docking marker. This is what the learned reader is for (section 15).
+- **The edge polish stays.** With it off, `b_page` on `dev_page` fell from 0.898 to 0.848 (wrong shape 88 → 170) and `b_small` on `dev_small` from 0.847 to 0.708 (wrong ids 8 → 23).
+
+Predictions (written in `07-scene-bank.md`, section 8) against results:
+
+| Prediction | Result |
+|---|---|
+| New decoding: no loss on the old sets, about +0.05 on `dev_page` | no loss, +0.027 |
+| `b_page`: `dev_page` to about 0.80 | 0.898 |
+| `b_page`: wrong-shape quads under 2% of the markers | 4.4% (88 of 1,986) |
+| `b_small`: `dev_small` to about 0.80 | 0.847 |
+| Under 10 px: few reads and the first wrong ids | right |
+| `b_page`: 10 to 13 px on a page from 0.03 to over 0.5 | 0.779 |
+| `b_small`: 10 to 13 px to about 0.88 | 0.897 |
+| Polish off reads about the same | wrong: it reads less on both sets (0.898 → 0.848 and 0.847 → 0.708). The network's corners are rougher than the 0.25 px the prediction assumed |
+| Bank runs at least twice as fast | 5.4 times |
+
+## 15. `v2` and the learned reader (q4, 27 Nov)
+
+- **`v2`:** 60% base, 25% pages, 15% small, 30,000 steps from the bank.
+- **The learned reader:** a 109 k-parameter network on a 32x32 crop of each quad. It gives the whiteness of each cell and a marker score, and the existing dictionary match turns that into an id or a rejection. `reader_r1` and `reader_r2` are two trainings of it; `reader_r2` is the longer one (20,000 steps).
+
+Read recall, new decoding. Source: `outputs/queue/compare_q4.md` and `outputs/eval/v2_*`.
+
+| | `dev_clean` | `dev_edge` | `dev_hard` | `dev_shadow` | `dev_page` | `dev_small` | False alarms, six sets |
+|---|---|---|---|---|---|---|---|
+| OpenCV, default | 0.974 | 0.819 | 0.731 | 0.547 | 0.739 | 0.336 | 2 |
+| OpenCV, frame rule off | 0.999 | 0.999 | 0.744 | 0.556 | 0.739 | 0.338 | 2 |
+| v1, adaptive reader | 1.000 | | 0.939 | 0.925 | 0.640 | 0.688 | |
+| `v2`, adaptive reader | 1.000 | 1.000 | 0.939 | 0.925 | 0.906 | 0.848 | 27 |
+| `v2`, `reader_r1` | 1.000 | 1.000 | 0.933 | 0.994 | 0.968 | 0.891 | 1 |
+| `v2_seed2`, `reader_r1` | 1.000 | 1.000 | 0.938 | 0.994 | 0.967 | 0.889 | 0 |
+| **`v2`, `reader_r2`** | 1.000 | 1.000 | **0.987** | **0.999** | **0.991** | **0.959** | 2 |
+
+- **The reader matters as much as the training scenes.** On the same `v2` weights, adaptive to `reader_r2`: `dev_hard` 0.939 → 0.987, `dev_shadow` 0.925 → 0.999, `dev_page` 0.906 → 0.991, `dev_small` 0.848 → 0.959. On `dev_hard` and `dev_shadow` all of the gain over v1 comes from the reader. On `dev_page` and `dev_small` it adds 0.085 and 0.111 on top of what the new scenes gave.
+- **`reader_r2` against `reader_r1`, same network, same markers:** 274 more markers read (96 on hard, 10 on shadow, 45 on pages, 123 on small) and none lost.
+- **The wrong ids are gone.** False alarms on the six sets fall from 27 (adaptive) to 1 and 2, and no set has a wrong id with either learned reader.
+- **The seed gap is small at 30,000 steps.** `v2_seed2` against `v2`: +0.005 on `dev_hard`, 0.000 on `dev_shadow`, −0.001 on `dev_page`, −0.002 on `dev_small`.
+- **The `dev_hard` dip from section 14 is gone:** `v2` with the adaptive reader reads 0.939, the same as v1.
+- **Time on the PC:** 20 to 25 ms a picture with the adaptive reader, 30 to 38 ms with the learned one.
+- **Pose** (`dev_pose`, 1,027 markers): median rotation error 0.09°, the same as v0. OpenCV 0.35°, or 0.09° with our edge polish.
+- **Live frames** (Mac, 161 markers, 27 Nov): OpenCV 104, v0 110, `b_page_small` with the learned reader 147. At 10 to 16 px: 16 of 16, where v0 read none. `v2` with `reader_r2` has not been replayed on these frames yet.
+
+**How to read the gap to OpenCV.** Every CNN row is the network plus a reader, and the reader alone moves `dev_hard` by 0.048 and `dev_small` by 0.111. So the gap mixes finding with reading. The fair table has four rows: OpenCV; OpenCV's squares read by the learned reader; the network with the adaptive reader; the network with the learned reader. The second row is not measured yet.
+
+## 16. Photo backgrounds in training (3 Dec)
+
+### 16.1 What was built
+
+- **Photos.** COCO val2017, 5,000 photos. The last 1,000 by file name were moved out *before* anything was trained, and split into 500 for `dev` and 500 for `test`. Training draws from the other 4,000.
+- **Bank kind `photo`:** 12,000 scenes of the base recipe with a photo behind 70% of them and a drawn background behind the rest. 3.1 GB, built in 1.5 minutes; the 20 scenes drawn again matched the bank.
+- **Two new sets, `dev_photo` and `test_photo`** (seeds 1108 and 1008): `dev_clean`'s recipe with a held-out photo behind every picture. 300 pictures each, 1,799 and 1,800 markers. The only difference from `dev_clean` is the background, so any change in the score comes from the photos.
+- **Check.** The new `photo_share` setting uses the same single random draw as before, and `dev_clean`, `dev_page` and `dev_small` built with the old and the new code are identical byte for byte.
+
+### 16.2 The screen
+
+| Recipe | base | page | small | photo | Runs |
+|---|---|---|---|---|---|
+| No photos | 0.60 | 0.25 | 0.15 | | `b_page_small` (27 Nov), `b_page_small_seed2` |
+| Photos | 0.45 | 0.25 | 0.15 | 0.15 | `b_ps_photo`, `b_ps_photo_seed2` |
+
+One change: 15 points of base scenes become photo scenes. About 10% of all training scenes then have a real photo behind them (0.15 × 0.7). 8,000 steps from the bank, two seeds of each recipe, all scored with `both_quads=true snap_floor=2` and `reader_r2`.
+
+**Why against `b_page_small` and not `b_base`:** the final network will use the page and small mix, so the question is whether *that* recipe gets better with photos.
+
+**Prediction, written before the first result:** the six older sets change by no more than the noise and false alarms stay at 2 or fewer; on `dev_photo` there are fewer false alarms with the same recall. The plan's own prediction was for the live frames: junk quads from 3.4 a frame to under 1, with reads unchanged.
+
+### 16.3 Read recall, seed 1 and seed 2
+
+| Set | Markers | OpenCV, frame rule off | No photos | Photos | Photo effect, in markers |
+|---|---|---|---|---|---|
+| `dev_photo` | 1,799 | 0.999 | 0.993, 0.994 | 0.999, 0.999 | +12, +9 |
+| `dev_clean` | 1,798 | 0.999 | 1.000, 0.999 | 1.000, 0.999 | 0, −1 |
+| `dev_edge` | 1,800 | 0.999 | 0.999, 1.000 | 1.000, 1.000 | +1, 0 |
+| `dev_hard` | 1,797 | 0.744 | 0.977, 0.974 | 0.976, 0.980 | −2, +10 |
+| `dev_shadow` | 1,798 | 0.556 | 0.998, 0.998 | 0.997, 0.998 | −2, 0 |
+| `dev_page` | 1,986 | 0.739 | 0.979, 0.979 | 0.973, 0.979 | −12, 0 |
+| `dev_small` | 1,800 | 0.338 | 0.951, 0.946 | 0.937, 0.929 | −25, −29 |
+
+False alarms over the seven sets: 4 and 3 without photos, 1 and 2 with. `11_evaluate.py` does not store whether a false alarm is a wrong id or a read on the background, so that split is not known for these runs.
+
+### 16.4 On real photos: junk and time
+
+`dev_photo`, seed 1 and seed 2:
+
+| | No photos | Photos |
+|---|---|---|
+| Junk quads before the reader, all 300 pictures | 17,427 and 18,476 | 92 and 104 |
+| Junk quads a picture | 58.1 and 61.6 | 0.3 and 0.3 |
+| Time a picture (PC) | 410 ms and 426 ms | 34 ms and 34 ms |
+| False alarms after the reader | 2 and 1 | 0 and 0 |
+| Markers found, of 1,799 | 1,795 and 1,791 | 1,799 and 1,799 |
+| Markers read | 1,786 and 1,789 | 1,798 and 1,798 |
+
+- A **junk quad** is a square the network proposes where there is no marker. The reader then has to reject it.
+- On every other set all four networks give under 0.1 junk quads a picture and take 27 to 36 ms.
+- OpenCV on `dev_photo`: 0.982 by default, 0.999 with the frame rule off, 1 false alarm, 4 ms a picture, 7,606 rejected squares (25 a picture). The markers in this set are clean, so it tests what real backgrounds do to a detector, not how hard the markers are.
+
+### 16.5 The small-marker cost, by size
+
+`dev_small`, mean of the two seeds:
+
+| Side | Markers | Found, no photos | Found, photos | Read, no photos | Read, photos |
+|---|---|---|---|---|---|
+| 8 to 10 px | 439 | 0.857 | 0.808 | 0.798 | 0.740 |
+| 10 to 12 px | 367 | 0.995 | 0.996 | 0.988 | 0.982 |
+| 12 px and up | 994 | 1.000 | 1.000 | 0.999 | 1.000 |
+
+Found, by run, at 8 to 10 px: 379 and 373 without photos, 359 and 350 with.
+
+### 16.6 How sure
+
+Two kinds of chance are in every number here, and they need different checks.
+
+- **Which pictures are in the set.** Markers in one picture share its background and blur, so they are not independent. The check: resample the 300 pictures with replacement 4,000 times and look at the spread of the effect (photos minus no photos, mean of the two seeds).
+- **Which seed the training used.** Two runs of one recipe differ. The check: the gap between seed 1 and seed 2 of the same recipe.
+
+| Set | Photo effect, mean of 2 seeds | 95% range over pictures | Seed gap, no photos | Seed gap, photos |
+|---|---|---|---|---|
+| `dev_photo` | +10.5 markers | +5.5 to +16.5 | +3 | 0 |
+| `dev_hard` | +4.0 | −4.0 to +12.0 | −4 | +8 |
+| `dev_shadow` | −1.0 | −4.5 to +2.5 | −1 | +1 |
+| `dev_page` | −6.0 | −15.5 to +3.0 | 0 | +12 |
+| `dev_small` | −27.0 | −39.5 to −14.5 | −9 | −13 |
+
+- `dev_photo` and `dev_small` are outside both kinds of chance: the range over pictures does not reach zero, both seeds give the same sign and size, and the effect is larger than either seed gap.
+- `dev_page` is inside both. Seed 1 alone showed −12, which looked like a cost. Seed 2 showed 0.
+
+### 16.7 What it means
+
+1. **Without photos in training, real backgrounds cost time, not accuracy.** The learned reader rejects nearly all the junk: of about 36,000 junk quads over the two runs, at most 3 got through. But every junk quad still goes through the edge polish and the reader, so a picture takes 410 to 426 ms: about 2.4 pictures a second. With one training scene in ten on a photo it is 34 ms, the same as on the other sets. For the 20 FPS target this is the larger result.
+2. **The detector's time depends on what is in the picture.** That was hidden until now because every set had drawn backgrounds. A speed claim needs the junk count next to it.
+3. **Reads on photos went up too** (+12 and +9 markers). The network also finds the last few markers it missed on photos (1,795 and 1,791 → 1,799).
+4. **Photos cost small markers, and only under 10 px.** Both seeds lose about the same (−25, −29), all of it at finding, all of it at 8 to 10 px. From 10 px up nothing changes.
+5. **Why under 10 px, as far as we know.** The `small` kind draws sides of 10 to 28 px, and training neither rewards nor punishes a marker with an edge under 8 px (`min_edge`). So no network here was ever taught a marker under 10 px. That floor was chosen on 27 Nov because the plain reader starts to give wrong ids under 10 px (`07-scene-bank.md`, section 6). What a network finds below the floor is carried over from larger markers. Photos are full of small square texture that is not a marker, so a network trained on them gets stricter about tiny squares and carries over less. This fits the numbers; it has not been tested.
+6. **The floor can be looked at again.** It was set for the plain reader. With `reader_r2`, the markers found at 8 to 10 px are read 91 to 93% of the time, with 0 or 1 false alarm on the whole set.
+7. **The `dev_page` drop in seed 1 was the seed.** One seed is not enough for an effect of 12 markers.
+
+Prediction against result: right for clean, near frame, hard, shadow and page, and for the false alarms. Too cautious on `dev_photo`: the effect is on junk and time, and reads rose. Wrong on `dev_small`.
+
+**Decision:** photos stay in the training recipe (D100 in `04-decisions.md`).
+
+### 16.8 Not measured yet
+
+- The live frames. The plan's prediction (3.4 junk quads a frame to under 1) needs `runs/b_ps_photo/best.pt` on the Mac.
+- A recipe that teaches markers under 10 px: small markers from about 7 px with `min_edge` 4, the limits the reader was trained with. Prediction: finding at 8 to 10 px rises above 0.857 and nothing changes from 10 px up. Watch the false alarms on `dev_small`, because more tiny quads will reach the reader.
+- Photos behind small markers and pages. The `photo` kind is the base recipe only.
+- Which part of the 410 ms is the polish and which is the reader. The decoder takes up to 100 centre peaks a picture, so the time has a ceiling, but a high one. A cheap filter before the polish, or a lower cap, would bound it.
+- `test_photo` is built and untouched. It is for the final report.
+- 8,000-step screens only. The final 30,000-step runs repeat this with three seeds.

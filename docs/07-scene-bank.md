@@ -179,3 +179,26 @@ Not checked: anything on Windows, the photo kind (no photos on the Mac), and whe
 - **Bank runs are not comparable with the earlier screens,** which saw fresh scenes. `b_base` and `b_base_seed2` are the new baseline and noise floor.
 - **The new test sets hold markers nobody can read.** Under 10 px the ceiling is 0.16 on pages and 0.55 on their own. Read these sets by size, not by the one number.
 - **The size limit is the reader's and the polish's, not the network's.** Going under 10 px safely needs a better reader (C19) and a polish that copes with blur on cells under 2 px.
+
+## 11. Added 3 Dec: the photo kind is built, and two photo test sets
+
+Section 9 lists the photo kind as not checked. It now is. Results: `05-results.md`, section 16. Decisions: D96 to D100.
+
+**The photos.** COCO val2017 from the official zip, in `C:\dev\val2017`, outside the repo. The last 1,000 by file name were moved to `C:\dev\val2017_heldout\dev` and `...\test` (500 each) before the bank was built. Do not move or rename these folders: the bank and the sets record their paths.
+
+```
+python scripts/23_make_bank.py --kinds photo=12000 --backgrounds C:\dev\val2017
+python scripts/10_make_testsets.py --only dev_photo test_photo --backgrounds C:\dev\val2017_heldout
+python scripts/09_train.py --out runs/b_ps_photo --steps 8000 --bank data/bank --mix base=0.45 page=0.25 small=0.15 photo=0.15 --val-every 2000
+```
+
+- **The `photo` kind** is the base recipe with a photo behind 70% of its scenes and a drawn background behind the rest. 12,000 scenes, 3.1 GB, 1.5 minutes to build on the PC (109 to 135 scenes a second with 6 workers), 28,740 markers. The 20 scenes drawn again matched the bank.
+- **`dev_photo` and `test_photo`** (seeds 1108 and 1008) are `dev_clean`'s recipe with a held-out photo behind every picture. 300 pictures each, 1,799 and 1,800 markers.
+- **`--backgrounds` in `10_make_testsets.py` now reaches only the two photo sets.** It names the held-out folder, and each set reads its own subfolder (`dev`, `test`). Without it the photo sets are skipped and every other set is built as before. Before this change the flag applied to every set, so one run could have replaced the existing sets with different pictures under the same names.
+- **New setting `photo_share`** (default 0.7): the chance that a scene with photos to hand gets one. It is compared against the same single random draw as before, so every older scene comes out the same. Checked on `dev_clean`, `dev_page` and `dev_small`: identical byte for byte.
+
+**What the screen showed, in one line each:**
+
+- On real photos a network trained without them proposes about 60 junk quads a picture and takes 410 to 426 ms; with photos in training, 0.3 and 34 ms.
+- The cost is finding at 8 to 10 px (0.857 → 0.808). Section 6 set the training floor at 10 px for the plain reader. With the learned reader that floor is worth another look: a `small` kind from about 7 px with `min_edge` 4.
+- The `photo` kind only puts photos behind the base recipe. Photos behind pages and small markers are not built.
